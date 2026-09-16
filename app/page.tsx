@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import FactorChart from "@/components/FactorChart";
 import { apiClient } from "@/lib/api";
+import DataHealth from "@/components/DataHealth";
 import {
   Table,
   TableBody,
@@ -262,6 +263,9 @@ export default function OverviewDashboard() {
           </CardContent>
         </Card>
       </div>
+<div className="mb-4">
+  <DataHealth />
+</div>
 
       {/* 📈 KHỐI FACTOR CHART */}
       <div className="w-full">
