@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api";
 import DataHealth from "@/components/DataHealth";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
+import PortfolioAllocation from "@/components/ui/PortfolioAllocation";
 import {
   Table,
   TableBody,
@@ -276,6 +277,8 @@ export default function OverviewDashboard() {
         <FactorChart portfolioId="1" />
       </div>
 
+      <PortfolioAllocation />
+      
       {/* 📋 KHỐI 2: MAIN TABLE & FILTERS */}
       <Card className="shadow-sm">
         <CardHeader className="pb-4">
