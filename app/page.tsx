@@ -286,62 +286,62 @@ export default function OverviewDashboard() {
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-            {/* Filter Buttons & Search */}
-            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 w-full lg:w-auto">
-              {/* Tab Lọc Tăng/Giảm */}
-              <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-medium">
-                <button
-                  onClick={() => setFilterType("all")}
-                  className={`px-3 py-1.5 rounded-md transition-all ${
-                    filterType === "all"
-                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  Tất cả ({metrics.total})
-                </button>
-                <button
-                  onClick={() => setFilterType("gainers")}
-                  className={`px-3 py-1.5 rounded-md transition-all ${
-                    filterType === "gainers"
-                      ? "bg-white dark:bg-slate-900 text-emerald-600 shadow-sm"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  Tăng giá ({metrics.gainers})
-                </button>
-                <button
-                  onClick={() => setFilterType("losers")}
-                  className={`px-3 py-1.5 rounded-md transition-all ${
-                    filterType === "losers"
-                      ? "bg-white dark:bg-slate-900 text-rose-600 shadow-sm"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  Giảm giá ({metrics.losers})
-                </button>
-              </div>
+              {/* Filter Buttons & Search */}
+              <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 w-full lg:w-auto">
+                {/* Tab Lọc Tăng/Giảm */}
+                <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-medium">
+                  <button
+                    onClick={() => setFilterType("all")}
+                    className={`px-3 py-1.5 rounded-md transition-all ${
+                      filterType === "all"
+                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+                        : "text-slate-500 hover:text-slate-900"
+                    }`}
+                  >
+                    Tất cả ({metrics.total})
+                  </button>
+                  <button
+                    onClick={() => setFilterType("gainers")}
+                    className={`px-3 py-1.5 rounded-md transition-all ${
+                      filterType === "gainers"
+                        ? "bg-white dark:bg-slate-900 text-emerald-600 shadow-sm"
+                        : "text-slate-500 hover:text-slate-900"
+                    }`}
+                  >
+                    Tăng giá ({metrics.gainers})
+                  </button>
+                  <button
+                    onClick={() => setFilterType("losers")}
+                    className={`px-3 py-1.5 rounded-md transition-all ${
+                      filterType === "losers"
+                        ? "bg-white dark:bg-slate-900 text-rose-600 shadow-sm"
+                        : "text-slate-500 hover:text-slate-900"
+                    }`}
+                  >
+                    Giảm giá ({metrics.losers})
+                  </button>
+                </div>
 
-              {/* Bộ lọc Sector */}
-              <StockFilter
-                selectedSector={selectedSector}
-                onSectorChange={setSelectedSector}
-                availableSectors={dynamicSectors}
-              />
-
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Tìm symbol, tên công ty..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-8 h-9 text-sm"
+                {/* Bộ lọc Sector */}
+                <StockFilter
+                  selectedSector={selectedSector}
+                  onSectorChange={setSelectedSector}
+                  availableSectors={dynamicSectors}
                 />
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Tìm symbol, tên công ty..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-8 h-9 text-sm"
+                  />
+                </div>
               </div>
             </div>
           </div>
         </CardHeader>
-
         <CardContent>
           <div className="rounded-lg border overflow-hidden">
             <Table>
