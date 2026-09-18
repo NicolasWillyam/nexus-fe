@@ -214,7 +214,7 @@ interface Health {
                     <RefreshCw
                       className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
                     />
-                    Làm mới dữ liệu
+                    Cập nhật trạng thái
                   </Button>
                   <Card className="rounded-md">
                     <CardHeader className="w-full">

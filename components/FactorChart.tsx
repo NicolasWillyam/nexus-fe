@@ -50,7 +50,7 @@ export default function FactorChart({ portfolioId = "1" }: { portfolioId?: strin
 
   return (
     <div className="p-4 border rounded-lg bg-background shadow-sm max-w-md">
-      <h3 className="text-lg font-bold mb-4">Factor Chart (SV11)</h3>
+      <h3 className="text-lg font-bold mb-4">Factor Chart</h3>
       <div className="space-y-3">
         {factors.map((item) => (
           <div key={item.factor} className="space-y-1">
