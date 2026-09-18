@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import FactorChart from "@/components/FactorChart";
 import { apiClient } from "@/lib/api";
+import PortfolioSummary from "@/components/PortfolioSummary";
 import DataHealth from "@/components/DataHealth";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
@@ -268,6 +269,17 @@ export default function OverviewDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      <PortfolioSummary
+  selectedSymbols={[
+    "AAPL",
+    "AMZN",
+    "GOOGL",
+    "MSFT",
+    "NVDA",
+  ]}
+/>
+
 <div className="mb-4">
   <DataHealth />
 </div>
