@@ -50,14 +50,14 @@ interface Stock {
   change_percent: number;
 }
 
+export default function Page() {
+  const [stocks, setStocks] = useState<Stock[]>([]);
+
 interface Health {
   status: string;
   latest_price_date: string;
   total_records: number;
 }
-
-export default function Page() {
-  const [stocks, setStocks] = useState<Stock[]>([]);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [search, setSearch] = useState("");
@@ -189,6 +189,20 @@ export default function Page() {
                     Hàng Đầu
                   </p>
                 </div>
+
+                <Button
+                  onClick={fetchStocks}
+                  disabled={loading}
+                  variant="outline"
+                  size="sm"
+                  className="gap-2 shadow-sm"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                  />
+                  Làm mới dữ liệu
+                </Button>
+
                 <div className="flex flex-col gap-2">
                   <Button
                     onClick={getHealth}
