@@ -36,7 +36,10 @@ import {
   Flame,
   ArrowDownRight,
   ArrowUpRight,
+<<<<<<< HEAD
+=======
   Clock,
+>>>>>>> 3942c81768bca2b267bfd84510edf9bad2afe405
 } from "lucide-react";
 
 interface Stock {
@@ -50,16 +53,21 @@ interface Stock {
   change_percent: number;
 }
 
+<<<<<<< HEAD
 export default function Page() {
   const [stocks, setStocks] = useState<Stock[]>([]);
-
+=======
 interface Health {
   status: string;
   latest_price_date: string;
   total_records: number;
 }
 
+export default function Page() {
+  const [stocks, setStocks] = useState<Stock[]>([]);
+
   const [health, setHealth] = useState<Health | null>(null);
+>>>>>>> 3942c81768bca2b267bfd84510edf9bad2afe405
   const [search, setSearch] = useState("");
   const [selectedSector, setSelectedSector] = useState<string>("all");
   const [filterType, setFilterType] = useState<"all" | "gainers" | "losers">(
@@ -85,6 +93,8 @@ interface Health {
     }
   };
 
+<<<<<<< HEAD
+=======
   const getHealth = async () => {
     setLoading(true);
     try {
@@ -99,6 +109,7 @@ interface Health {
     }
   };
 
+>>>>>>> 3942c81768bca2b267bfd84510edf9bad2afe405
   useEffect(() => {
     fetchStocks();
     const interval = setInterval(fetchStocks, 30000);
@@ -189,7 +200,7 @@ interface Health {
                     Hàng Đầu
                   </p>
                 </div>
-
+<<<<<<< HEAD
                 <Button
                   onClick={fetchStocks}
                   disabled={loading}
@@ -202,7 +213,7 @@ interface Health {
                   />
                   Làm mới dữ liệu
                 </Button>
-
+=======
                 <div className="flex flex-col gap-2">
                   <Button
                     onClick={getHealth}
@@ -214,7 +225,7 @@ interface Health {
                     <RefreshCw
                       className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
                     />
-                    Cập nhật trạng thái
+                    Làm mới dữ liệu
                   </Button>
                   <Card className="rounded-md">
                     <CardHeader className="w-full">
@@ -239,6 +250,7 @@ interface Health {
                     </CardHeader>
                   </Card>
                 </div>
+>>>>>>> 3942c81768bca2b267bfd84510edf9bad2afe405
               </div>
               {/* KHỐI KPI CARDS */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
