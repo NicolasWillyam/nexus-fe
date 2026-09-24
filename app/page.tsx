@@ -280,10 +280,12 @@ export default function OverviewDashboard() {
             </CardContent>
           </Card>
         </div>
+      )}
       {/* 🏆 STOCK SCORE CARD */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StockScoreCard symbol="AAPL" />
       </div>
+
       <PortfolioSummary
   selectedSymbols={[
     "AAPL",
@@ -307,7 +309,7 @@ export default function OverviewDashboard() {
       
       {/* 📌 TASK SV04: DATA SUMMARY CARD */}
       <DataSummary />
-      )}
+      
 
       {/* 📋 KHỐI 2: MAIN TABLE & FILTERS */}
       <Card className="shadow-sm">
