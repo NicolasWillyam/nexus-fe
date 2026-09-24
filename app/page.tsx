@@ -8,6 +8,7 @@ import DataHealth from "@/components/DataHealth";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
 import PortfolioAllocation from "@/components/ui/PortfolioAllocation";
+import DataSummary from "@/components/DataSummary";
 import {
   Table,
   TableBody,
@@ -294,6 +295,9 @@ export default function OverviewDashboard() {
 
       <PortfolioAllocation />
       
+      {/* 📌 TASK SV04: DATA SUMMARY CARD */}
+      <DataSummary />
+
       {/* 📋 KHỐI 2: MAIN TABLE & FILTERS */}
       <Card className="shadow-sm">
         <CardHeader className="pb-4">
