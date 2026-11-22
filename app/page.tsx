@@ -56,7 +56,7 @@ interface Stock {
   change_amount: number;
   change_percent: number;
 }
-
+const selectedSymbols = ["AAPL", "AMZN", "GOOGL", "MSFT", "NVDA"];
 export default function OverviewDashboard() {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [search, setSearch] = useState("");
@@ -295,15 +295,7 @@ export default function OverviewDashboard() {
         <StockScoreCard symbol="AAPL" />
       </div>
 
-      <PortfolioSummary
-  selectedSymbols={[
-    "AAPL",
-    "AMZN",
-    "GOOGL",
-    "MSFT",
-    "NVDA",
-  ]}
-/>
+      <PortfolioSummary selectedSymbols={selectedSymbols} />
 
 <div className="mb-4">
   <DataHealth />
@@ -311,7 +303,7 @@ export default function OverviewDashboard() {
 
       {/* 📈 KHỐI FACTOR CHART */}
       <div className="w-full">
-        <FactorChart portfolioId="1" />
+        <FactorChart portfolioId="1" symbols={selectedSymbols} />
       </div>
 
       <PortfolioAllocation />
