@@ -18,9 +18,11 @@ Chức năng Price Matrix Preview cho phép người dùng xem trước dữ li�
 
 1. **Hiển thị ngày tháng mới nhất lên trên đầu (Latest Dates First):** Sắp xếp dữ liệu theo ngày giảm dần (`desc`), giúp người dùng luôn quan sát được dữ liệu giá tại mốc ngày hiện tại / mới nhất ngay khi pipeline thêm hoặc cập nhật dữ liệu.
 2. **Tự động thích ứng với số lượng mã cổ phiếu động (Dynamic Columns):** Bảng không fix cứng số lượng cổ phiếu; khi backend thêm 10, 50 hay 100+ mã cổ phiếu mới, hệ thống tự động trích xuất và hiển thị đầy đủ các cột tương ứng.
-3. **Cố định cột Date (Sticky Date Column):** Cho phép người dùng cuộn ngang thoải mái để xem hàng chục đến hàng trăm mã cổ phiếu mà vẫn luôn nhìn thấy ngày giao dịch tương ứng ở cạnh trái.
-4. **Cơ chế Polling tự động làm mới ngầm (Silent Polling):** Tự động fetch dữ liệu mới sau mỗi chu kỳ mà không giật lag màn hình.
-5. **Hiệu ứng biến động giá (Visual Feedback):** Nhận diện và đổi màu giá xanh lá khi tăng, đỏ khi giảm.
+3. **Thẻ tóm tắt nhanh giá thị trường (Quick Quote Card - Toàn bộ 100 mã):** Cho phép tìm kiếm bất kỳ mã nào trong toàn bộ 100 mã của hệ thống. Đối với các mã chưa đồng bộ đủ lịch sử 252 ngày (44 mã), giao diện hiển thị thẻ tóm tắt giá phiên hiện tại kèm % biến động và tên công ty, không để trống màn hình.
+4. **Cố định cột Date (Sticky Date Column):** Cho phép người dùng cuộn ngang thoải mái để xem hàng chục đến hàng trăm mã cổ phiếu mà vẫn luôn nhìn thấy ngày giao dịch tương ứng ở cạnh trái.
+5. **Cơ chế Polling tự động làm mới ngầm (Silent Polling):** Tự động fetch dữ liệu mới sau mỗi chu kỳ mà không giật lag màn hình.
+6. **Hiệu ứng biến động giá (Visual Feedback - Fix BUG2-46):** Nhận diện và đổi màu giá xanh lá khi tăng, đỏ khi giảm ngoài chu trình render, tương thích hoàn toàn React 19 StrictMode.
+7. **Accessibility & Form Controls (Fix BUG2-47):** Đầy đủ thuộc tính `id` và `name` cho toàn bộ input, select controls, 0 cảnh báo ESLint / Edge DevTools.
 
 ---
 
@@ -161,6 +163,8 @@ Sử dụng `setInterval` trong `useEffect` với cờ `isSilent = true` để l
 | 5 | Đổi thứ tự sắp xếp ngày | Bấm "Mới nhất trước" ➔ chuyển sang "Cũ nhất trước" | Dữ liệu đảo chiều chuẩn xác | PASS |
 | 6 | Chọn số dòng (15, 30, 50) | Bảng mở rộng số dòng hiển thị theo lựa chọn | Số dòng thay đổi đúng | PASS |
 | 7 | Tự động làm mới thời gian thực | Sau chu kỳ (5s), dữ liệu fetch ngầm, timestamp cập nhật | Cập nhật êm ái, không giật trang | PASS |
+| 8 | Hiệu ứng đổi màu giá (BUG2-46) | Khi giá thay đổi sau 5s, ô giá đổi màu xanh lá khi tăng, đỏ khi giảm (hoạt động tốt cả trong React StrictMode) | Ô giá đổi màu xanh/đỏ chuẩn xác | PASS |
+| 9 | Kiểm tra Lint & Accessibility (BUG2-47) | Chạy `npm run lint` đạt 0 lỗi, các ô input và select có đầy đủ thuộc tính id, name | Đạt chuẩn Lint & Accessibility | PASS |
 
 ---
 
@@ -174,6 +178,8 @@ Sử dụng `setInterval` trong `useEffect` với cờ `isSilent = true` để l
 
 1. **Hiển thị ngày cũ thay vì ngày mới:** Ban đầu code sử dụng `result.slice(0, 15)` vô tình lấy 15 ngày xa nhất trong quá khứ ở đầu mảng. Giải pháp là sắp xếp lại mảng theo `Date` giảm dần trước khi cắt dòng.
 2. **Giao diện vỡ khi có nhiều mã cổ phiếu:** Khi số lượng mã tăng lên hàng chục hoặc hàng trăm, bảng bị tràn. Giải pháp là bọc container `overflow-x-auto`, thiết lập min-width cho các ô và ghim cố định cột `Date` với `sticky left-0`.
+3. **Mất màu xanh/đỏ khi render trong React StrictMode (BUG2-46):** Việc đọc và ghi `prevDataRef` trong lúc render hàm `renderPriceCell` khiến lần render thứ 2 của StrictMode xóa mất màu. Giải pháp là chuyển việc so sánh giá vào hàm `loadData` và lưu biến động vào State riêng `priceChanges`.
+4. **Cảnh báo Lint và thiếu id/name (BUG2-47):** Loại bỏ kiểu `any`, bổ sung `id` và `name` cho toàn bộ các input/select theo chuẩn Web Accessibility.
 
 ---
 
@@ -181,7 +187,8 @@ Sử dụng `setInterval` trong `useEffect` với cờ `isSilent = true` để l
 
 - Kỹ thuật xây dựng bảng dữ liệu động (Dynamic Data Table) có khả năng tự thích ứng với số lượng cột thay đổi từ API.
 - Cách xử lý hiển thị chuỗi thời gian (Time-series data) ưu tiên dữ liệu mới nhất.
-- Nâng cao UX với kỹ thuật Sticky column trong CSS/Tailwind và thanh tìm kiếm cột tức thì.
+- Hiểu sâu về cơ chế StrictMode trong React 19 và lý do tại sao không bao giờ được đọc/ghi `ref` trong thân hàm render.
+- Nâng cao tính trợ năng (Accessibility - a11y) với đầy đủ `id`, `name`, `label` cho các điều khiển form.
 
 ---
 
@@ -191,7 +198,7 @@ Sử dụng `setInterval` trong `useEffect` với cờ `isSilent = true` để l
 `feature/NEXUS-DATA-002-price-matrix-preview`
 
 **Commit:**  
-`feat: show latest dates first and support dynamic symbols in price matrix preview`
+`fix: resolve BUG2-46 price color highlight and BUG2-47 lint accessibility warnings`
 
 **Pull Request:**  
 `[NEXUS-DATA-002] Implement dynamic real-time Price Matrix Preview with latest dates`
