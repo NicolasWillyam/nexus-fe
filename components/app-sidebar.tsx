@@ -30,6 +30,7 @@ import {
   FileChartColumnIcon,
   FileIcon,
   CommandIcon,
+  BotIcon,
 } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -42,7 +43,7 @@ const data = {
   navMain: [
     {
       title: "Dashboard",
-      url: "#",
+      url: "/dashboard",
       icon: <LayoutDashboardIcon />,
     },
     {
@@ -146,6 +147,16 @@ const data = {
       name: "Word Assistant",
       url: "#",
       icon: <FileIcon />,
+    },
+    {
+      name: "Preview",
+      url: "/preview",
+      icon: <FileChartColumnIcon />,
+    },
+    {
+      name: "AI Explanation",
+      url: "/ai-explanation",
+      icon: <BotIcon />,
     },
   ],
 };
