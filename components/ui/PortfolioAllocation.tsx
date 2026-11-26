@@ -1,10 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { DollarSign, PieChart, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	ChevronDown,
+	ChevronUp,
+	DollarSign,
+	PieChart,
+	RefreshCw,
+} from "lucide-react";
 
 import { apiClient } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
 	Card, 
 	CardContent,
@@ -19,40 +26,208 @@ interface PortfolioAllocationResponse {
 	};
 }
 
+interface StockPriceResponse {
+	symbol: string;
+	current_price: number;
+}
+
+interface StoredPortfolio {
+	shares: Record<string, number>;
+}
+
+interface PortfolioRow {
+	weight: number;
+	recommendedWeight: number;
+	shares: number;
+	currentPrice: number;
+}
+
 interface PortfolioAllocationProps {
 	symbols?: string[];
 	totalInvestment?: number;
 }
 
-const DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL"];
+const DAILY_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function isStoredPortfolio(value: unknown): value is StoredPortfolio {
+	if (
+		typeof value !== "object" ||
+		value === null ||
+		!("shares" in value) ||
+		typeof value.shares !== "object" ||
+		value.shares === null ||
+		Array.isArray(value.shares)
+	) {
+		return false;
+	}
+
+	return Object.values(value.shares).every(
+		(shares) => typeof shares === "number" && Number.isFinite(shares) && shares >= 0,
+	);
+}
 
 export default function PortfolioAllocation({
-	symbols = DEFAULT_SYMBOLS,
+	symbols,
 	totalInvestment = 10000,
 }: PortfolioAllocationProps) {
-	const [allocation, setAllocation] = useState<Record<string, number>>({});
+	const [allocation, setAllocation] = useState<Record<string, PortfolioRow>>({});
+	const [portfolioValue, setPortfolioValue] = useState(0);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [showAllSymbols, setShowAllSymbols] = useState(false);
+	const isFetchingRef = useRef(false);
+	const lastSuccessfulFetchAtRef = useRef<number | null>(null);
 
-	const fetchAllocation = useCallback(async () => {
-		setLoading(true);
+	const fetchAllocation = useCallback(async (showLoading = true) => {
+		if (isFetchingRef.current) {
+			return;
+		}
+
+		isFetchingRef.current = true;
+		if (showLoading) {
+			setLoading(true);
+		}
 		setError(null);
 
 		try {
-			const response = await apiClient.post<PortfolioAllocationResponse>(
+			const stocksResponse = await apiClient.get<StockPriceResponse[]>("/stocks");
+			const availableSymbols = [
+				...new Set(
+					stocksResponse.data
+						.map((stock) => stock.symbol.trim().toUpperCase())
+						.filter(Boolean),
+				),
+			];
+			const portfolioSymbols = (symbols ?? availableSymbols).map((symbol) =>
+				symbol.trim().toUpperCase(),
+			);
+			if (portfolioSymbols.length === 0) {
+				throw new Error("Chưa có mã cổ phiếu hợp lệ để phân bổ vốn.");
+			}
+
+			const storageKey = `nexus-portfolio:${totalInvestment}:${[...portfolioSymbols]
+				.map((symbol) => symbol.toUpperCase())
+				.sort()
+				.join(",")}`;
+			const savedPortfolioJson = window.localStorage.getItem(storageKey);
+			let shares: Record<string, number> | null = null;
+
+			if (savedPortfolioJson) {
+				const savedPortfolio: unknown = JSON.parse(savedPortfolioJson);
+				if (
+					!isStoredPortfolio(savedPortfolio) ||
+					portfolioSymbols.some((symbol) => !(symbol in savedPortfolio.shares))
+				) {
+					throw new Error("Dữ liệu danh mục mô phỏng đã lưu không hợp lệ.");
+				}
+				shares = savedPortfolio.shares;
+			}
+
+			const allocationResponse = await apiClient.post<PortfolioAllocationResponse>(
 				"/portfolio/portfolio/optimize",
 				{
-					symbols,
+					symbols: portfolioSymbols,
 					total_investment: totalInvestment,
 				},
 			);
+			const prices = new Map(
+				stocksResponse.data.map((stock) => [
+					stock.symbol.trim().toUpperCase(),
+					Number(stock.current_price),
+				]),
+			);
+			const targetWeights =
+				allocationResponse.data.allocation?.weights_percent ?? {};
+			const totalRecommended = portfolioSymbols.reduce(
+				(total, symbol) => total + (targetWeights[symbol] ?? 0),
+				0,
+			);
+			if (totalRecommended <= 0) {
+				throw new Error("Chưa có tỷ trọng đề xuất hợp lệ.");
+			}
 
-			setAllocation(response.data.allocation?.weights_percent ?? {});
-		} catch {
-			setAllocation({});
-			setError("Không thể tải dữ liệu phân bổ vốn.");
+			if (shares === null) {
+				shares = {};
+				for (const symbol of portfolioSymbols) {
+					const currentPrice = prices.get(symbol);
+					const targetWeight = targetWeights[symbol] ?? 0;
+					if (
+						currentPrice === undefined ||
+						!Number.isFinite(currentPrice) ||
+						currentPrice <= 0 ||
+						!Number.isFinite(targetWeight) ||
+						targetWeight < 0
+					) {
+						throw new Error(`Thiếu dữ liệu hợp lệ cho mã ${symbol}.`);
+					}
+					shares[symbol] =
+						(totalInvestment * targetWeight) / 100 / currentPrice;
+				}
+			}
+
+			const nextAllocation: Record<string, PortfolioRow> = {};
+			let nextPortfolioValue = 0;
+			for (const symbol of portfolioSymbols) {
+				const currentPrice = prices.get(symbol);
+				if (
+					currentPrice === undefined ||
+					!Number.isFinite(currentPrice) ||
+					currentPrice <= 0 ||
+					!Number.isFinite(targetWeights[symbol]) ||
+					targetWeights[symbol] < 0
+				) {
+					throw new Error(`Dữ liệu giá hoặc tỷ trọng không hợp lệ cho mã ${symbol}.`);
+				}
+				const shareCount = shares[symbol];
+				const marketValue = shareCount * currentPrice;
+				nextPortfolioValue += marketValue;
+				nextAllocation[symbol] = {
+					weight: 0,
+					recommendedWeight: targetWeights[symbol],
+					shares: shareCount,
+					currentPrice,
+				};
+			}
+
+			if (nextPortfolioValue <= 0) {
+				throw new Error("Giá trị danh mục hiện tại không hợp lệ.");
+			}
+
+			for (const row of Object.values(nextAllocation)) {
+				row.weight =
+					(row.shares * row.currentPrice * 100) / nextPortfolioValue;
+			}
+
+			setAllocation(nextAllocation);
+			setPortfolioValue(nextPortfolioValue);
+			const updatedAt = Date.now();
+			setLastUpdatedAt(new Date(updatedAt));
+			lastSuccessfulFetchAtRef.current = updatedAt;
+			if (savedPortfolioJson === null) {
+				try {
+					window.localStorage.setItem(
+						storageKey,
+						JSON.stringify({ shares }),
+					);
+				} catch {
+					setError(
+						"Không thể lưu danh mục mô phỏng trên trình duyệt; tỷ trọng có thể bị đặt lại khi tải lại trang.",
+					);
+				}
+			}
+		} catch (caught) {
+			setError(
+				caught instanceof Error
+					? caught.message
+					: "Không thể cập nhật danh mục theo giá mới nhất.",
+			);
 		} finally {
-			setLoading(false);
+			isFetchingRef.current = false;
+			if (showLoading) {
+				setLoading(false);
+			}
 		}
 	}, [symbols, totalInvestment]);
 
@@ -60,15 +235,44 @@ export default function PortfolioAllocation({
 		const timer = window.setTimeout(() => {
 			void fetchAllocation();
 		}, 0);
+		const interval = window.setInterval(() => {
+			void fetchAllocation(false);
+		}, DAILY_REFRESH_INTERVAL_MS);
+		const refreshIfStale = () => {
+			const lastSuccessfulFetchAt = lastSuccessfulFetchAtRef.current;
+			if (
+				document.visibilityState === "visible" &&
+				(lastSuccessfulFetchAt === null ||
+					Date.now() - lastSuccessfulFetchAt >= DAILY_REFRESH_INTERVAL_MS)
+			) {
+				void fetchAllocation(lastSuccessfulFetchAt === null);
+			}
+		};
 
-		return () => window.clearTimeout(timer);
+		window.addEventListener("focus", refreshIfStale);
+		document.addEventListener("visibilitychange", refreshIfStale);
+
+		return () => {
+			window.clearTimeout(timer);
+			window.clearInterval(interval);
+			window.removeEventListener("focus", refreshIfStale);
+			document.removeEventListener("visibilitychange", refreshIfStale);
+		};
 	}, [fetchAllocation]);
 
 	const allocationRows = Object.entries(allocation);
 	const totalAllocated = allocationRows.reduce(
-		(total, [, weight]) => total + weight,
+		(total, [, row]) => total + row.recommendedWeight,
 		0,
 	);
+	const normalizedSearchQuery = searchQuery.trim().toUpperCase();
+	const matchingRows = allocationRows.filter(([symbol]) =>
+		symbol.includes(normalizedSearchQuery),
+	);
+	const visibleRows =
+		normalizedSearchQuery || showAllSymbols
+			? matchingRows
+			: matchingRows.slice(0, 5);
 	const symbolColors = [
 		"bg-sky-500",
 		"bg-emerald-500",
@@ -91,14 +295,14 @@ export default function PortfolioAllocation({
 								Portfolio Allocation
 							</CardTitle>
 							<p className="mt-1 text-xs text-slate-300">
-								Phân bổ vốn theo điểm số và mức rủi ro
+								Tính lại đề xuất hằng ngày từ dữ liệu giá thị trường
 							</p>
 						</div>
 					</div>
 					<Button
 						variant="ghost"
 						size="icon"
-						onClick={fetchAllocation}
+						onClick={() => void fetchAllocation()}
 						disabled={loading}
 						aria-label="Làm mới phân bổ vốn"
 						title="Làm mới phân bổ vốn"
@@ -110,16 +314,31 @@ export default function PortfolioAllocation({
 				<div className="relative mt-5 flex items-end justify-between gap-4">
 					<div>
 						<p className="text-xs uppercase tracking-[0.16em] text-slate-400">
-							Tổng vốn đầu tư
+							Giá trị danh mục hiện tại
 						</p>
 						<div className="mt-1 flex items-center gap-1.5 text-2xl font-bold">
 							<DollarSign className="h-5 w-5 text-cyan-300" />
-							{totalInvestment.toLocaleString("en-US")}
+							{portfolioValue.toLocaleString("en-US", {
+								minimumFractionDigits: 2,
+								maximumFractionDigits: 2,
+							})}
 						</div>
+						<p className="mt-1 text-xs text-slate-400">
+							Vốn mô phỏng ban đầu: ${totalInvestment.toLocaleString("en-US")}
+						</p>
+						{lastUpdatedAt && (
+							<p className="mt-1 text-xs text-slate-400">
+								Cập nhật khuyến nghị gần nhất:{" "}
+								{lastUpdatedAt.toLocaleString("vi-VN", {
+									dateStyle: "short",
+									timeStyle: "short",
+								})}
+							</p>
+						)}
 					</div>
 					{!loading && allocationRows.length > 0 && (
 						<div className="text-right">
-							<p className="text-xs text-slate-400">Đã phân bổ</p>
+							<p className="text-xs text-slate-400">Tổng tỷ trọng đề xuất</p>
 							<p className="mt-1 text-lg font-semibold text-cyan-300">
 								{totalAllocated.toFixed(2)}%
 							</p>
@@ -140,10 +359,10 @@ export default function PortfolioAllocation({
 							</div>
 						))}
 					</div>
-				) : error ? (
+				) : error && allocationRows.length === 0 ? (
 					<div className="flex items-center justify-between gap-4 p-6">
 						<p className="text-sm text-destructive">{error}</p>
-						<Button variant="outline" size="sm" onClick={fetchAllocation}>
+						<Button variant="outline" size="sm" onClick={() => void fetchAllocation()}>
 							Thử lại
 						</Button>
 					</div>
@@ -152,39 +371,88 @@ export default function PortfolioAllocation({
 						Chưa có dữ liệu phân bổ vốn.
 					</p>
 				) : (
-					<div className="divide-y divide-slate-100 dark:divide-slate-800">
-						{allocationRows.map(([symbol, weight], index) => (
-							<div
-								key={symbol}
-								className="group px-6 py-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/60"
-							>
-								<div className="flex items-center justify-between gap-4">
-									<div className="flex min-w-0 items-center gap-3">
-										<div
-											className={`h-9 w-1.5 rounded-full ${symbolColors[index % symbolColors.length]}`}
-										/>
-										<div>
-											<p className="font-bold text-slate-900 dark:text-slate-100">
-												{symbol}
-											</p>
+					<>
+						{error && (
+							<p className="px-6 pt-4 text-sm text-destructive">{error}</p>
+						)}
+						<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+							<Input
+								aria-label="Tìm mã cổ phiếu"
+								placeholder="Tìm mã cổ phiếu (VD: AAPL)"
+								value={searchQuery}
+								onChange={(event) => setSearchQuery(event.target.value)}
+								className="sm:max-w-xs"
+							/>
+							{!normalizedSearchQuery && allocationRows.length > 5 && (
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => setShowAllSymbols((current) => !current)}
+									aria-expanded={showAllSymbols}
+									className="shrink-0"
+								>
+									{showAllSymbols ? (
+										<>
+											<ChevronUp className="h-4 w-4" />
+											Thu gọn
+										</>
+									) : (
+										<>
+											<ChevronDown className="h-4 w-4" />
+											Xem tất cả ({allocationRows.length})
+										</>
+									)}
+								</Button>
+							)}
+						</div>
+						<div className="divide-y divide-slate-100 dark:divide-slate-800">
+							{visibleRows.map(([symbol, row], index) => (
+								<div
+									key={symbol}
+									className="group px-6 py-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/60"
+								>
+									<div className="flex items-center justify-between gap-4">
+										<div className="flex min-w-0 items-center gap-3">
+											<div
+												className={`h-9 w-1.5 rounded-full ${symbolColors[index % symbolColors.length]}`}
+											/>
+											<div>
+												<p className="font-bold text-slate-900 dark:text-slate-100">
+													{symbol}
+												</p>
+												<p className="text-xs text-muted-foreground">
+													Hiện tại {row.weight.toFixed(2)}% · Giá $
+													{row.currentPrice.toFixed(2)} ·{" "}
+													{row.shares.toFixed(4)} cp mô phỏng
+												</p>
+											</div>
+										</div>
+										<div className="text-right">
+											<span className="text-lg font-bold text-slate-900 dark:text-white">
+												{row.recommendedWeight.toFixed(2)}%
+											</span>
 											<p className="text-xs text-muted-foreground">
-												Phân bổ mục tiêu
+												Đề xuất hôm nay
 											</p>
 										</div>
 									</div>
-									<span className="text-lg font-bold text-slate-900 dark:text-white">
-										{weight.toFixed(2)}%
-									</span>
+									<div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+										<div
+											className={`h-full rounded-full transition-all duration-700 ${symbolColors[index % symbolColors.length]}`}
+											style={{
+												width: `${Math.min(row.recommendedWeight, 100)}%`,
+											}}
+										/>
+									</div>
 								</div>
-								<div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-									<div
-										className={`h-full rounded-full transition-all duration-700 ${symbolColors[index % symbolColors.length]}`}
-										style={{ width: `${Math.min(weight, 100)}%` }}
-									/>
-								</div>
-							</div>  
-						))}
-					</div>
+							))}
+							{visibleRows.length === 0 && (
+								<p className="p-6 text-sm text-muted-foreground">
+									Không tìm thấy mã cổ phiếu phù hợp.
+								</p>
+							)}
+						</div>
+					</>
 				)}
 			</CardContent>
 		</Card>
