@@ -21,7 +21,7 @@ Chức năng Price Matrix Preview cho phép người dùng xem trước dữ li�
 3. **Thẻ tóm tắt nhanh giá thị trường (Quick Quote Card - Toàn bộ 100 mã):** Cho phép tìm kiếm bất kỳ mã nào trong toàn bộ 100 mã của hệ thống. Đối với các mã chưa đồng bộ đủ lịch sử 252 ngày (44 mã), giao diện hiển thị thẻ tóm tắt giá phiên hiện tại kèm % biến động và tên công ty, không để trống màn hình.
 4. **Cố định cột Date (Sticky Date Column):** Cho phép người dùng cuộn ngang thoải mái để xem hàng chục đến hàng trăm mã cổ phiếu mà vẫn luôn nhìn thấy ngày giao dịch tương ứng ở cạnh trái.
 5. **Cơ chế Polling tự động làm mới ngầm (Silent Polling):** Tự động fetch dữ liệu mới sau mỗi chu kỳ mà không giật lag màn hình.
-6. **Hiệu ứng biến động giá (Visual Feedback - Fix BUG2-46):** Nhận diện và đổi màu giá xanh lá khi tăng, đỏ khi giảm ngoài chu trình render, tương thích hoàn toàn React 19 StrictMode.
+6. **Hiệu ứng biến động giá (Visual Feedback - Fix BUG2-46):** Nhận diện và đổi màu giá xanh lá khi tăng, đỏ khi giảm ngoài chu trình render, tương thích hoàn toàn React 19 StrictMode. Sử dụng khóa so sánh `${row.date}-${symbol}` đồng nhất ở cả 3 nơi (`loadData`, `initData`, `renderPriceCell`), khắc phục triệt để lỗi lệch index giữa mảng API và mảng displayData sau sắp xếp.
 7. **Accessibility & Form Controls (Fix BUG2-47):** Đầy đủ thuộc tính `id` và `name` cho toàn bộ input, select controls, 0 cảnh báo ESLint / Edge DevTools.
 
 ---

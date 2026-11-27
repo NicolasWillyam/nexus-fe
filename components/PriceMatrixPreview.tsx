@@ -16,7 +16,9 @@ import {
   X,
   Sparkles,
   Info,
+  Bot,
 } from "lucide-react";
+import StockAIExplanationPanel from "./StockAIExplanationPanel";
 
 interface PriceRow {
   date: string;
@@ -46,6 +48,7 @@ export default function PriceMatrixPreview() {
   const [allStocks, setAllStocks] = useState<StockQuote[]>([]);
   const [selectedQuote, setSelectedQuote] = useState<StockQuote | null>(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [showAIExplain, setShowAIExplain] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   // Danh sách mã đang được chọn đưa vào bảng ma trận
@@ -155,17 +158,17 @@ export default function PriceMatrixPreview() {
           extractedSymbols = Array.from(symbolSet);
         }
 
-        // So sánh biến động giá ngoài quá trình render (fix BUG2-46)
+        // So sánh biến động giá ngoài quá trình render (fix BUG2-46: dùng khóa date-sym đồng nhất)
         const newChanges: Record<string, "up" | "down"> = {};
         const prevMap = prevDataRef.current;
 
-        rows.forEach((row, rowIndex) => {
+        rows.forEach((row) => {
           extractedSymbols.forEach((sym) => {
             const rawVal = row[sym];
             if (rawVal !== undefined && rawVal !== null) {
               const val = Number(rawVal);
               if (!isNaN(val)) {
-                const key = `${row.date}-${sym}-${rowIndex}`;
+                const key = `${row.date}-${sym}`;
                 const prevVal = prevMap.get(key);
                 if (prevVal !== undefined && prevVal !== val) {
                   newChanges[key] = val > prevVal ? "up" : "down";
@@ -235,13 +238,13 @@ export default function PriceMatrixPreview() {
         }
 
         const prevMap = prevDataRef.current;
-        rows.forEach((row, rowIndex) => {
+        rows.forEach((row) => {
           extractedSymbols.forEach((sym) => {
             const rawVal = row[sym];
             if (rawVal !== undefined && rawVal !== null) {
               const val = Number(rawVal);
               if (!isNaN(val)) {
-                prevMap.set(`${row.date}-${sym}-${rowIndex}`, val);
+                prevMap.set(`${row.date}-${sym}`, val);
               }
             }
           });
@@ -346,15 +349,15 @@ export default function PriceMatrixPreview() {
     handleSelectPreset(allSymbols);
   }, [allStocks, handleSelectPreset]);
 
-  // Render ô giá trị
-  const renderPriceCell = (symbol: string, row: PriceRow, rowIndex: number) => {
+  // Render ô giá trị (sử dụng khóa date-symbol đồng nhất)
+  const renderPriceCell = (symbol: string, row: PriceRow) => {
     const rawVal = row[symbol];
     if (rawVal === undefined || rawVal === null || isNaN(Number(rawVal))) {
       return <span className="text-gray-400">-</span>;
     }
 
     const val = Number(rawVal);
-    const key = `${row.date}-${symbol}-${rowIndex}`;
+    const key = `${row.date}-${symbol}`;
     const trend = priceChanges[key];
 
     let colorClass = "text-foreground";
@@ -695,22 +698,47 @@ export default function PriceMatrixPreview() {
             </div>
 
             {/* Trạng thái dữ liệu ma trận & Nút hành động */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Nút Xem AI Phân tích chuyên sâu (Kết nối API Mạnh) */}
+              <button
+                type="button"
+                onClick={() => setShowAIExplain(!showAIExplain)}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold border transition-all shadow-sm ${
+                  showAIExplain
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background text-foreground border-border hover:bg-muted"
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                {showAIExplain ? "Thu gọn AI Giải thích" : "🤖 Xem AI Giải thích"}
+              </button>
+
               {symbols.includes(selectedQuote.symbol) ? (
                 <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300">
-                  <Check className="h-3.5 w-3.5" /> Đang hiển thị chuỗi 252 ngày trên ma trận
+                  <Check className="h-3.5 w-3.5" /> Đang hiển thị trên ma trận
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => handleAddSymbolToMatrix(selectedQuote.symbol)}
-                  className="flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"
+                  className="flex items-center gap-1.5 rounded-md bg-secondary text-secondary-foreground hover:bg-secondary/80 px-3 py-1.5 text-xs font-semibold transition-colors shadow-sm"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Thêm cột {selectedQuote.symbol} vào ma trận giá
+                  <Plus className="h-3.5 w-3.5" /> Thêm cột vào ma trận giá
                 </button>
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* PANEL AI GIẢI THÍCH CHI TIẾT CỦA MẠNH (Khi bấm xem) */}
+      {selectedQuote && showAIExplain && (
+        <div className="animate-in fade-in slide-in-from-top-2 duration-300">
+          <StockAIExplanationPanel
+            symbol={selectedQuote.symbol}
+            companyName={selectedQuote.company_name}
+            onClose={() => setShowAIExplain(false)}
+          />
         </div>
       )}
 
@@ -745,10 +773,13 @@ export default function PriceMatrixPreview() {
                         type="button"
                         onClick={() => {
                           const s = allStocks.find((item) => item.symbol === sym);
-                          if (s) setSelectedQuote(s);
+                          if (s) {
+                            setSelectedQuote(s);
+                            setShowAIExplain(true);
+                          }
                         }}
                         className="text-muted-foreground hover:text-primary"
-                        title="Xem thẻ thông tin giá"
+                        title="Xem thẻ thông tin giá & AI Giải thích"
                       >
                         <Info className="h-3 w-3" />
                       </button>
@@ -780,7 +811,7 @@ export default function PriceMatrixPreview() {
                   </td>
                   {filteredSymbols.map((sym) => (
                     <td key={sym} className="px-4 py-2.5 text-right font-mono text-xs whitespace-nowrap">
-                      {renderPriceCell(sym, row, index)}
+                      {renderPriceCell(sym, row)}
                     </td>
                   ))}
                 </tr>

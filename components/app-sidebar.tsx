@@ -154,9 +154,14 @@ const data = {
       icon: <FileChartColumnIcon />,
     },
     {
-      name: "AI Explanation",
+      name: "AI Explanation (Portfolio)",
       url: "/ai-explanation",
       icon: <BotIcon />,
+    },
+    {
+      name: "Stock AI Analysis",
+      url: "/stocks/AAPL",
+      icon: <CommandIcon />,
     },
   ],
 };
