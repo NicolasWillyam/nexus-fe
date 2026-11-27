@@ -3,18 +3,18 @@
 import React, { useEffect, useState, useCallback } from "react";
 
 interface SummaryData {
-  stocks_count: number;
-  trading_days: number;
+  stocks_count: number | null;
+  trading_days: number | null;
   latest_data: string;
   status: string;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
+const RAW_API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+const API_BASE = RAW_API_URL.replace(/\/+$/, "");
 
 function formatDateVN(rawDate: unknown): string {
-  if (!rawDate || typeof rawDate !== "string") return "--/--/----";
-  // Xử lý định dạng YYYY-MM-DD từ Backend thành DD/MM/YYYY
+  if (!rawDate || typeof rawDate !== "string") return "N/A";
   const datePart = rawDate.split("T")[0];
   const parts = datePart.split("-");
   if (parts.length === 3) {
@@ -23,111 +23,138 @@ function formatDateVN(rawDate: unknown): string {
   return rawDate;
 }
 
+async function loadSummaryFromApi(): Promise<{
+  data: SummaryData;
+  warning: string | null;
+}> {
+  const [stocksRes, healthRes] = await Promise.allSettled([
+    fetch(`${API_BASE}/stocks`),
+    fetch(`${API_BASE}/data-pipeline/data-pipeline/health`),
+  ]);
+
+  const stocksOk = stocksRes.status === "fulfilled" && stocksRes.value.ok;
+  const healthOk = healthRes.status === "fulfilled" && healthRes.value.ok;
+
+  if (!stocksOk && !healthOk) {
+    throw new Error("Không thể kết nối đến Backend API");
+  }
+
+  const failedEndpoints: string[] = [];
+
+  // 1. Lấy danh sách mã cổ phiếu (Stocks)
+  let stocksCount: number | null = null;
+  let symbols: string[] = [];
+
+  if (stocksOk) {
+    const stocksJson = await stocksRes.value.json();
+    const list = Array.isArray(stocksJson)
+      ? stocksJson
+      : stocksJson?.items || stocksJson?.data || [];
+    stocksCount = list.length;
+    symbols = list
+      .map((item: { symbol?: string }) => item.symbol)
+      .filter((s: unknown): s is string => typeof s === "string");
+  } else {
+    failedEndpoints.push("/stocks");
+  }
+
+  // 2. Lấy Status & Latest Data từ /health
+  let statusText = "N/A";
+  let latestDateRaw: unknown = null;
+
+  if (healthOk) {
+    const healthJson = await healthRes.value.json();
+    if (typeof healthJson?.status === "string" && healthJson.status.trim()) {
+      statusText =
+        healthJson.status.charAt(0).toUpperCase() +
+        healthJson.status.slice(1).toLowerCase();
+    }
+    latestDateRaw = healthJson?.latest_price_date ?? null;
+  } else {
+    failedEndpoints.push("/health");
+  }
+
+  // 3. Chỉ truyền 1 mã đại diện vào /cleaned-price-matrix để lấy trading_days_count (tránh tải nặng 100 mã)
+  let tradingDays: number | null = null;
+  if (symbols.length > 0) {
+    const firstSymbol = encodeURIComponent(symbols[0]);
+    const matrixRes = await fetch(
+      `${API_BASE}/data-pipeline/cleaned-price-matrix?symbols=${firstSymbol}`
+    ).catch(() => null);
+
+    if (matrixRes && matrixRes.ok) {
+      const matrixJson = await matrixRes.json();
+      if (typeof matrixJson?.trading_days_count === "number") {
+        tradingDays = matrixJson.trading_days_count;
+      } else if (Array.isArray(matrixJson?.data)) {
+        tradingDays = matrixJson.data.length;
+      }
+    } else {
+      failedEndpoints.push("/cleaned-price-matrix");
+    }
+  }
+
+  const warning =
+    failedEndpoints.length > 0
+      ? `Một số nguồn dữ liệu tạm thời không phản hồi (${failedEndpoints.join(", ")}).`
+      : null;
+
+  return {
+    data: {
+      stocks_count: stocksCount,
+      trading_days: tradingDays,
+      latest_data: formatDateVN(latestDateRaw),
+      status: statusText,
+    },
+    warning,
+  };
+}
+
 export default function DataSummary() {
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchSummary = useCallback(async (isManualRefresh = false) => {
-    try {
-      if (isManualRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      setError(null);
+  useEffect(() => {
+    let isMounted = true;
 
-      // 1. Gọi song song /stocks và /health
-      const [stocksRes, healthRes] = await Promise.allSettled([
-        fetch(`${API_BASE}/stocks`),
-        fetch(`${API_BASE}/data-pipeline/data-pipeline/health`),
-      ]);
-
-      // Lấy danh sách mã cổ phiếu (Stocks)
-      let stocksCount = 0;
-      let symbols: string[] = [];
-      if (stocksRes.status === "fulfilled" && stocksRes.value.ok) {
-        const stocksJson = await stocksRes.value.json();
-        const list = Array.isArray(stocksJson)
-          ? stocksJson
-          : stocksJson?.items || stocksJson?.data || [];
-        stocksCount = list.length;
-        symbols = list
-          .map((item: { symbol?: string }) => item.symbol)
-          .filter((s: unknown): s is string => typeof s === "string");
-      }
-
-      // Lấy Status & Latest Data từ /health (trường latest_price_date)
-      let statusText = "Unknown";
-      let latestDateRaw: unknown = null;
-      let fallbackRecords = 0;
-
-      if (healthRes.status === "fulfilled" && healthRes.value.ok) {
-        const healthJson = await healthRes.value.json();
-        if (typeof healthJson?.status === "string" && healthJson.status.trim()) {
-          statusText =
-            healthJson.status.charAt(0).toUpperCase() +
-            healthJson.status.slice(1).toLowerCase();
-        }
-        latestDateRaw = healthJson?.latest_price_date ?? null;
-        if (typeof healthJson?.total_records === "number") {
-          fallbackRecords = healthJson.total_records;
-        }
-      }
-
-      // 2. Gọi /cleaned-price-matrix kèm query ?symbols=... để lấy trading_days_count
-      let tradingDays = 0;
-      if (symbols.length > 0) {
-        const query = symbols
-          .map((s) => `symbols=${encodeURIComponent(s)}`)
-          .join("&");
-        const matrixRes = await fetch(
-          `${API_BASE}/data-pipeline/cleaned-price-matrix?${query}`
-        ).catch(() => null);
-
-        if (matrixRes && matrixRes.ok) {
-          const matrixJson = await matrixRes.json();
-          if (typeof matrixJson?.trading_days_count === "number") {
-            tradingDays = matrixJson.trading_days_count;
-          } else if (Array.isArray(matrixJson?.data)) {
-            tradingDays = matrixJson.data.length;
-          }
-        }
-      }
-
-      // Dự phòng nếu chưa lấy được trading_days_count từ matrix
-      if (tradingDays === 0 && fallbackRecords > 0) {
-        tradingDays = fallbackRecords;
-      }
-
-      const anySuccess =
-        (stocksRes.status === "fulfilled" && stocksRes.value.ok) ||
-        (healthRes.status === "fulfilled" && healthRes.value.ok);
-
-      if (!anySuccess) {
-        throw new Error("Không thể kết nối đến Backend API");
-      }
-
-      setSummary({
-        stocks_count: stocksCount,
-        trading_days: tradingDays,
-        latest_data: formatDateVN(latestDateRaw),
-        status: statusText,
+    loadSummaryFromApi()
+      .then(({ data, warning }) => {
+        if (!isMounted) return;
+        setSummary(data);
+        setError(warning);
+      })
+      .catch((err: unknown) => {
+        if (!isMounted) return;
+        setError(
+          err instanceof Error ? err.message : "Lỗi khi tải dữ liệu tổng quan"
+        );
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
-    } catch (err) {
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleManualRefresh = useCallback(async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const { data, warning } = await loadSummaryFromApi();
+      setSummary(data);
+      setError(warning);
+    } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Lỗi khi tải dữ liệu tổng quan"
       );
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   }, []);
-
-  useEffect(() => {
-    fetchSummary();
-  }, [fetchSummary]);
 
   const isHealthy =
     summary?.status?.toLowerCase() === "healthy" ||
@@ -181,7 +208,7 @@ export default function DataSummary() {
 
         <button
           type="button"
-          onClick={() => fetchSummary(true)}
+          onClick={handleManualRefresh}
           disabled={refreshing}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition-colors disabled:opacity-50 cursor-pointer"
         >
@@ -202,10 +229,10 @@ export default function DataSummary() {
         </button>
       </div>
 
-      {/* Thông báo lỗi nếu mất kết nối BE */}
+      {/* Thông báo lỗi toàn bộ hoặc lỗi một phần */}
       {error && (
         <div className="mb-4 px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
-          {error} — Vui lòng kiểm tra server Backend tại {API_BASE}.
+          {error} ({API_BASE})
         </div>
       )}
 
@@ -218,7 +245,9 @@ export default function DataSummary() {
             <span className="text-cyan-400/80 text-xs font-mono">TICKERS</span>
           </div>
           <div className="text-2xl font-bold text-white tracking-tight">
-            {summary?.stocks_count ?? 0}
+            {summary?.stocks_count !== null && summary?.stocks_count !== undefined
+              ? summary.stocks_count
+              : "N/A"}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             Mã cổ phiếu đang lưu trữ
@@ -234,7 +263,9 @@ export default function DataSummary() {
             <span className="text-indigo-400/80 text-xs font-mono">SESSIONS</span>
           </div>
           <div className="text-2xl font-bold text-white tracking-tight">
-            {summary?.trading_days ?? 0}
+            {summary?.trading_days !== null && summary?.trading_days !== undefined
+              ? summary.trading_days
+              : "N/A"}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             Số phiên dữ liệu lịch sử
@@ -250,7 +281,7 @@ export default function DataSummary() {
             <span className="text-amber-400/80 text-xs font-mono">DATE</span>
           </div>
           <div className="text-2xl font-bold text-white tracking-tight">
-            {summary?.latest_data ?? "--/--/----"}
+            {summary?.latest_data ?? "N/A"}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             Ngày cập nhật gần nhất
@@ -278,7 +309,7 @@ export default function DataSummary() {
                     : "bg-amber-400"
                 }`}
               ></span>
-              {summary?.status ?? "Unknown"}
+              {summary?.status ?? "N/A"}
             </span>
           </div>
           <div className="text-[11px] text-slate-500 mt-2">
