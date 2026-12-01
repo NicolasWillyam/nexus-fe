@@ -30,7 +30,6 @@ import {
   FileChartColumnIcon,
   FileIcon,
   CommandIcon,
-  BotIcon,
 } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -152,16 +151,6 @@ const data = {
       name: "Preview",
       url: "/preview",
       icon: <FileChartColumnIcon />,
-    },
-    {
-      name: "AI Explanation (Portfolio)",
-      url: "/ai-explanation",
-      icon: <BotIcon />,
-    },
-    {
-      name: "Stock AI Analysis",
-      url: "/stocks/AAPL",
-      icon: <CommandIcon />,
     },
   ],
 };

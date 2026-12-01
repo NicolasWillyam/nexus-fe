@@ -16,9 +16,7 @@ import {
   X,
   Sparkles,
   Info,
-  Bot,
 } from "lucide-react";
-import StockAIExplanationPanel from "./StockAIExplanationPanel";
 
 interface PriceRow {
   date: string;
@@ -48,7 +46,6 @@ export default function PriceMatrixPreview() {
   const [allStocks, setAllStocks] = useState<StockQuote[]>([]);
   const [selectedQuote, setSelectedQuote] = useState<StockQuote | null>(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
-  const [showAIExplain, setShowAIExplain] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   // Danh sách mã đang được chọn đưa vào bảng ma trận
@@ -698,47 +695,22 @@ export default function PriceMatrixPreview() {
             </div>
 
             {/* Trạng thái dữ liệu ma trận & Nút hành động */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Nút Xem AI Phân tích chuyên sâu (Kết nối API Mạnh) */}
-              <button
-                type="button"
-                onClick={() => setShowAIExplain(!showAIExplain)}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold border transition-all shadow-sm ${
-                  showAIExplain
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background text-foreground border-border hover:bg-muted"
-                }`}
-              >
-                <Bot className="h-3.5 w-3.5" />
-                {showAIExplain ? "Thu gọn AI Giải thích" : "🤖 Xem AI Giải thích"}
-              </button>
-
+            <div className="flex items-center gap-2">
               {symbols.includes(selectedQuote.symbol) ? (
                 <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300">
-                  <Check className="h-3.5 w-3.5" /> Đang hiển thị trên ma trận
+                  <Check className="h-3.5 w-3.5" /> Đang hiển thị chuỗi 252 ngày trên ma trận
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => handleAddSymbolToMatrix(selectedQuote.symbol)}
-                  className="flex items-center gap-1.5 rounded-md bg-secondary text-secondary-foreground hover:bg-secondary/80 px-3 py-1.5 text-xs font-semibold transition-colors shadow-sm"
+                  className="flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Thêm cột vào ma trận giá
+                  <Plus className="h-3.5 w-3.5" /> Thêm cột {selectedQuote.symbol} vào ma trận giá
                 </button>
               )}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* PANEL AI GIẢI THÍCH CHI TIẾT CỦA MẠNH (Khi bấm xem) */}
-      {selectedQuote && showAIExplain && (
-        <div className="animate-in fade-in slide-in-from-top-2 duration-300">
-          <StockAIExplanationPanel
-            symbol={selectedQuote.symbol}
-            companyName={selectedQuote.company_name}
-            onClose={() => setShowAIExplain(false)}
-          />
         </div>
       )}
 
@@ -773,13 +745,10 @@ export default function PriceMatrixPreview() {
                         type="button"
                         onClick={() => {
                           const s = allStocks.find((item) => item.symbol === sym);
-                          if (s) {
-                            setSelectedQuote(s);
-                            setShowAIExplain(true);
-                          }
+                          if (s) setSelectedQuote(s);
                         }}
                         className="text-muted-foreground hover:text-primary"
-                        title="Xem thẻ thông tin giá & AI Giải thích"
+                        title="Xem thẻ thông tin giá"
                       >
                         <Info className="h-3 w-3" />
                       </button>
