@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo, FormEvent } from "react";
 import { apiClient } from "@/lib/api";
 import {
   RefreshCw,
@@ -346,6 +346,28 @@ export default function PriceMatrixPreview() {
     handleSelectPreset(allSymbols);
   }, [allStocks, handleSelectPreset]);
 
+  // Xử lý nhấn Enter / nút Tìm ở thanh tìm kiếm
+  const handleSearchSubmit = useCallback(
+    (e: FormEvent) => {
+      e.preventDefault();
+      const term = symbolSearch.trim().toUpperCase();
+      if (!term) return;
+
+      const exactMatch = allStocks.find((s) => s.symbol.toUpperCase() === term);
+      const target = exactMatch || matchedStockQuotes[0];
+
+      if (target) {
+        setSelectedQuote(target);
+        setShowSearchDropdown(false);
+        setError("");
+      } else {
+        setShowSearchDropdown(false);
+        setError(`Không tìm thấy mã ${term} trong kho ${allStocks.length || 100} mã hệ thống.`);
+      }
+    },
+    [symbolSearch, allStocks, matchedStockQuotes]
+  );
+
   // Render ô giá trị (sử dụng khóa date-symbol đồng nhất)
   const renderPriceCell = (symbol: string, row: PriceRow) => {
     const rawVal = row[symbol];
@@ -542,36 +564,44 @@ export default function PriceMatrixPreview() {
       {/* Thanh tìm kiếm mã cổ phiếu & gợi ý dropdown */}
       <div className="relative" ref={searchContainerRef}>
         <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/30 p-2.5 rounded-lg border">
-          <div className="relative flex-1 min-w-[280px] max-w-md">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <input
-              id="symbol-search"
-              name="symbolSearch"
-              type="text"
-              placeholder="Tìm kiếm bất kỳ mã nào trong 100 mã (ví dụ: DIS, JPM, TSLA, AAPL)..."
-              value={symbolSearch}
-              onChange={(e) => {
-                setSymbolSearch(e.target.value);
-                setShowSearchDropdown(true);
-              }}
-              onFocus={() => {
-                if (symbolSearch.trim()) setShowSearchDropdown(true);
-              }}
-              className="w-full rounded-md border bg-background pl-8 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-            {symbolSearch && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSymbolSearch("");
-                  setShowSearchDropdown(false);
+          <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2 min-w-[280px] max-w-lg">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <input
+                id="symbol-search"
+                name="symbolSearch"
+                type="text"
+                placeholder="Tìm mã rồi nhấn Enter (ví dụ: DIS, JPM, TSLA, AAPL)..."
+                value={symbolSearch}
+                onChange={(e) => {
+                  setSymbolSearch(e.target.value);
+                  setShowSearchDropdown(true);
                 }}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground text-xs"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+                onFocus={() => {
+                  if (symbolSearch.trim()) setShowSearchDropdown(true);
+                }}
+                className="w-full rounded-md border bg-background pl-8 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              {symbolSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSymbolSearch("");
+                    setShowSearchDropdown(false);
+                  }}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground text-xs"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
+            >
+              Tìm
+            </button>
+          </form>
           <div className="text-xs text-muted-foreground">
             Đang hiển thị trên ma trận:{" "}
             <span className="font-semibold text-foreground">{filteredSymbols.length}</span> /{" "}
