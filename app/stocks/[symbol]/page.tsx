@@ -1,7 +1,8 @@
 "use client";
 
-import { use, useState, useEffect } from "react";
+import { use, useState, useEffect, FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
@@ -16,6 +17,7 @@ interface StockDetailPageProps {
 }
 
 export default function StockDetailPage({ params }: StockDetailPageProps) {
+  const router = useRouter();
   const unwrappedParams = use(params);
   const currentSymbol = (unwrappedParams.symbol || "AAPL").toUpperCase();
 
@@ -55,6 +57,22 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
       s.company_name?.toUpperCase().includes(searchTerm.toUpperCase())
   );
 
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const term = searchTerm.trim().toUpperCase();
+    if (!term) return;
+
+    const exactMatch = allStocks.find((s) => s.symbol.toUpperCase() === term);
+    const targetSymbol = exactMatch
+      ? exactMatch.symbol
+      : filteredList.length === 1
+      ? filteredList[0].symbol
+      : term;
+
+    setSearchTerm("");
+    router.push(`/stocks/${encodeURIComponent(targetSymbol)}`);
+  };
+
   return (
     <SidebarProvider>
       <AppSidebar variant="inset" />
@@ -82,14 +100,14 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
         </div>
 
         {/* Quick Stock Selector */}
-        <div className="flex items-center gap-2">
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
           <div className="relative w-64">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <input
               id="stock-detail-search"
               name="stockDetailSearch"
               type="text"
-              placeholder="Chọn mã khác (ví dụ: TSLA, NVDA, AVGO)..."
+              placeholder="Tìm mã rồi nhấn Enter (ví dụ: TSLA, NVDA)..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full rounded-md border bg-background pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
@@ -110,7 +128,13 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
               </div>
             )}
           </div>
-        </div>
+          <button
+            type="submit"
+            className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            Tìm
+          </button>
+        </form>
       </div>
 
       {/* Stock Overview Mini Banner */}
