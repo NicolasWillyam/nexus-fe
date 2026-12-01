@@ -21,6 +21,7 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
 
   const [allStocks, setAllStocks] = useState<StockQuote[]>([]);
   const [selectedStock, setSelectedStock] = useState<StockQuote | null>(null);
+  const [isKnownStock, setIsKnownStock] = useState<boolean | null | undefined>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
@@ -30,13 +31,16 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
         const response = await apiClient.get("stocks");
         if (isMounted && Array.isArray(response.data)) {
           setAllStocks(response.data);
-          const found = response.data.find((s: StockQuote) => s.symbol.toUpperCase() === currentSymbol);
-          if (found) {
-            setSelectedStock(found);
-          }
+          const found =
+            response.data.find((s: StockQuote) => s.symbol.toUpperCase() === currentSymbol) ||
+            null;
+          setSelectedStock(found);
+          setIsKnownStock(Boolean(found));
         }
-      } catch (err) {
-        console.warn("Không thể tải danh sách cổ phiếu:", err);
+      } catch {
+        if (isMounted) {
+          setIsKnownStock(undefined);
+        }
       }
     };
     fetchStocks();
@@ -145,7 +149,11 @@ export default function StockDetailPage({ params }: StockDetailPageProps) {
       )}
 
       {/* Main AI Explanation Panel */}
-      <StockAIExplanationPanel symbol={currentSymbol} companyName={selectedStock?.company_name} />
+      <StockAIExplanationPanel
+        symbol={currentSymbol}
+        companyName={selectedStock?.company_name}
+        isKnownStock={isKnownStock}
+      />
 
       {/* Quick links to popular stocks */}
       <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">

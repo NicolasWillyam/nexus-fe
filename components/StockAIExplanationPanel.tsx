@@ -70,6 +70,7 @@ export interface StockQuote {
 interface StockAIExplanationPanelProps {
   symbol: string;
   companyName?: string;
+  isKnownStock?: boolean | null;
   onClose?: () => void;
 }
 
@@ -87,46 +88,90 @@ function getExplainErrorMessage(err: unknown): string {
   );
 }
 
+type ExplainFetchOutcome =
+  | { kind: "ok"; data: StockExplainResponse }
+  | { kind: "not_found"; resolvedKnown?: boolean | "unknown" };
+
+async function requestStockExplain(
+  symbol: string,
+  shouldCheckStocks: boolean
+): Promise<ExplainFetchOutcome> {
+  // Giới hạn timeout 15 giây (tránh BUG2-58) và cho phép nhận 404 êm ái cho mã thiếu lịch sử / không tồn tại
+  const response = await apiClient.get(`stocks/${encodeURIComponent(symbol)}/explain`, {
+    timeout: 15000,
+    validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
+  });
+
+  if (response.status !== 404) {
+    return { kind: "ok", data: response.data };
+  }
+
+  if (!shouldCheckStocks) {
+    return { kind: "not_found" };
+  }
+
+  try {
+    const stocksRes = await apiClient.get<StockQuote[]>("stocks");
+    if (Array.isArray(stocksRes.data)) {
+      const exists = stocksRes.data.some(
+        (s) => s.symbol.toUpperCase() === symbol.toUpperCase()
+      );
+      return { kind: "not_found", resolvedKnown: exists };
+    }
+  } catch {
+    // Bỏ qua lỗi phụ nếu không kiểm tra được /stocks
+  }
+
+  return { kind: "not_found", resolvedKnown: "unknown" };
+}
+
 export default function StockAIExplanationPanel({
   symbol,
   companyName,
+  isKnownStock,
   onClose,
 }: StockAIExplanationPanelProps) {
   const [data, setData] = useState<StockExplainResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [missingHistoryMsg, setMissingHistoryMsg] = useState("");
+  const [isNotFound404, setIsNotFound404] = useState(false);
+  const [fallbackKnown, setFallbackKnown] = useState<boolean | "unknown" | null>(null);
   const [activeTab, setActiveTab] = useState<"all" | "positive" | "negative" | "neutral">("all");
   const [expanded, setExpanded] = useState(true);
+
+  const applyOutcome = useCallback((outcome: ExplainFetchOutcome) => {
+    if (outcome.kind === "ok") {
+      setData(outcome.data);
+      setIsNotFound404(false);
+      setFallbackKnown(null);
+      setError("");
+      return;
+    }
+
+    setData(null);
+    setError("");
+    setIsNotFound404(true);
+    if (outcome.resolvedKnown !== undefined) {
+      setFallbackKnown(outcome.resolvedKnown);
+    }
+  }, []);
 
   const fetchExplanation = useCallback(async () => {
     if (!symbol) return;
     setLoading(true);
     setError("");
-    setMissingHistoryMsg("");
+    setIsNotFound404(false);
+    setFallbackKnown(null);
 
     try {
-      // Giới hạn timeout 15 giây (tránh BUG2-58) và cho phép nhận 404 êm ái cho mã chưa có lịch sử 252 ngày
-      const response = await apiClient.get(`stocks/${encodeURIComponent(symbol)}/explain`, {
-        timeout: 15000,
-        validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
-      });
-
-      if (response.status === 404) {
-        setData(null);
-        setMissingHistoryMsg(
-          `Mã ${symbol} hiện mới có giá thị trường phiên gần nhất, chưa có đủ dữ liệu lịch sử 252 ngày để AI phân tích chỉ báo kỹ thuật.`
-        );
-        return;
-      }
-
-      setData(response.data);
+      const outcome = await requestStockExplain(symbol, isKnownStock === undefined);
+      applyOutcome(outcome);
     } catch (err: unknown) {
       setError(getExplainErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [symbol]);
+  }, [symbol, isKnownStock, applyOutcome]);
 
   useEffect(() => {
     let isMounted = true;
@@ -134,24 +179,9 @@ export default function StockAIExplanationPanel({
 
     const loadInitialData = async () => {
       try {
-        const response = await apiClient.get(`stocks/${encodeURIComponent(symbol)}/explain`, {
-          timeout: 15000,
-          validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
-        });
+        const outcome = await requestStockExplain(symbol, isKnownStock === undefined);
         if (!isMounted) return;
-
-        if (response.status === 404) {
-          setData(null);
-          setError("");
-          setMissingHistoryMsg(
-            `Mã ${symbol} hiện mới có giá thị trường phiên gần nhất, chưa có đủ dữ liệu lịch sử 252 ngày để AI phân tích chỉ báo kỹ thuật.`
-          );
-          return;
-        }
-
-        setData(response.data);
-        setError("");
-        setMissingHistoryMsg("");
+        applyOutcome(outcome);
       } catch (err: unknown) {
         if (!isMounted) return;
         setError(getExplainErrorMessage(err));
@@ -167,7 +197,10 @@ export default function StockAIExplanationPanel({
     return () => {
       isMounted = false;
     };
-  }, [symbol]);
+  }, [symbol, isKnownStock, applyOutcome]);
+
+  const effectiveKnownStock = isKnownStock !== undefined ? isKnownStock : fallbackKnown;
+  const waitingForStockLookup = !loading && !error && isNotFound404 && effectiveKnownStock === null;
 
   // Lọc các yếu tố theo tab tác động (impact)
   const filteredFactors = data?.factors.filter((f) => {
@@ -254,19 +287,32 @@ export default function StockAIExplanationPanel({
       </div>
 
       {/* Loading Skeleton */}
-      {loading && (
+      {(loading || waitingForStockLookup) && (
         <div className="my-6 flex flex-col items-center justify-center gap-2.5 text-muted-foreground">
           <RefreshCw className="h-6 w-6 animate-spin text-primary" />
           <p className="text-xs font-medium">Đang gọi AI phân tích điểm số và chỉ báo mã {symbol}...</p>
         </div>
       )}
 
-      {/* Thông báo nhẹ cho các mã chưa đồng bộ lịch sử 252 ngày */}
-      {missingHistoryMsg && !loading && !error && (
-        <div className="my-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200 flex items-center gap-2.5">
-          <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span>{missingHistoryMsg}</span>
-        </div>
+      {/* Phân biệt mã không tồn tại vs mã có trong /stocks nhưng thiếu lịch sử 252 ngày (BUG2-61) */}
+      {!loading && !waitingForStockLookup && !error && isNotFound404 && (
+        effectiveKnownStock === true ? (
+          <div className="my-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200 flex items-center gap-2.5">
+            <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              Mã {symbol} hiện mới có giá thị trường phiên gần nhất, chưa có đủ dữ liệu lịch sử 252 ngày để AI phân tích chỉ báo kỹ thuật.
+            </span>
+          </div>
+        ) : (
+          <div className="my-4 rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              {effectiveKnownStock === false
+                ? `Không tìm thấy mã ${symbol} trong hệ thống.`
+                : `Không tìm thấy dữ liệu giá cho mã ${symbol}.`}
+            </span>
+          </div>
+        )
       )}
 
       {/* Thông báo lỗi */}
