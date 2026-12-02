@@ -79,6 +79,7 @@ interface ChartScaleBridgeState {
 
 const MIN_ZOOM_SPAN = 1;
 const ZOOM_IN_FACTOR = 0.65;
+const WHEEL_ZOOM_BASE = 0.84;
 const DRAG_PIXEL_THRESHOLD = 12;
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 const SECTOR_PALETTE = [
@@ -149,22 +150,29 @@ const createAdaptiveTicks = (min: number, max: number, targetCount = 6) => {
   return ticks;
 };
 
-const scaleAxisDomain = (
+const clampNumber = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max);
+
+const scaleAxisDomainAroundAnchor = (
   current: [number, number],
   full: [number, number],
   factor: number,
+  anchor: number,
 ): [number, number] => {
   const [curMin, curMax] = current;
   const [fullMin, fullMax] = full;
+  const curSpan = Math.max(curMax - curMin, MIN_ZOOM_SPAN);
   const fullSpan = Math.max(fullMax - fullMin, MIN_ZOOM_SPAN);
-  const center = (curMin + curMax) / 2;
   const targetSpan = Math.min(
     fullSpan,
-    Math.max(MIN_ZOOM_SPAN, (curMax - curMin) * factor),
+    Math.max(MIN_ZOOM_SPAN, curSpan * factor),
   );
 
-  let nextMin = center - targetSpan / 2;
-  let nextMax = center + targetSpan / 2;
+  const clampedAnchor = clampNumber(anchor, curMin, curMax);
+  const ratio = (clampedAnchor - curMin) / curSpan;
+
+  let nextMin = clampedAnchor - ratio * targetSpan;
+  let nextMax = clampedAnchor + (1 - ratio) * targetSpan;
 
   if (nextMin < fullMin) {
     nextMax = Math.min(fullMax, nextMax + (fullMin - nextMin));
@@ -178,8 +186,12 @@ const scaleAxisDomain = (
   return [Number(nextMin.toFixed(2)), Number(nextMax.toFixed(2))];
 };
 
-const clampNumber = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), max);
+const scaleAxisDomain = (
+  current: [number, number],
+  full: [number, number],
+  factor: number,
+): [number, number] =>
+  scaleAxisDomainAroundAnchor(current, full, factor, (current[0] + current[1]) / 2);
 
 function ChartScaleBridge({
   bridgeRef,
@@ -264,6 +276,22 @@ export function RiskReturnChart({
     end: DragSelectionPoint;
   } | null>(null);
   const bridgeRef = useRef<ChartScaleBridgeState>({});
+  const chartWrapperRef = useRef<HTMLDivElement | null>(null);
+  const wheelContextRef = useRef<{
+    activeXDomain: [number, number];
+    activeYDomain: [number, number];
+    fullXDomain: [number, number];
+    fullYDomain: [number, number];
+    isZoomed: boolean;
+    canZoomIn: boolean;
+  }>({
+    activeXDomain: [0, 50],
+    activeYDomain: [-10, 50],
+    fullXDomain: [0, 50],
+    fullYDomain: [-10, 50],
+    isZoomed: false,
+    canZoomIn: false,
+  });
 
   const validData = useMemo(
     () =>
@@ -373,6 +401,24 @@ export function RiskReturnChart({
     filteredData.length > 0 &&
     (activeXDomain[1] - activeXDomain[0] > MIN_ZOOM_SPAN + 0.05 ||
       activeYDomain[1] - activeYDomain[0] > MIN_ZOOM_SPAN + 0.05);
+
+  useEffect(() => {
+    wheelContextRef.current = {
+      activeXDomain,
+      activeYDomain,
+      fullXDomain,
+      fullYDomain,
+      isZoomed,
+      canZoomIn,
+    };
+  }, [
+    activeXDomain,
+    activeYDomain,
+    fullXDomain,
+    fullYDomain,
+    isZoomed,
+    canZoomIn,
+  ]);
 
   const visibleData = useMemo(() => {
     if (!zoomDomain) return filteredData;
@@ -575,6 +621,105 @@ export function RiskReturnChart({
     [resolveChartPoint],
   );
 
+  const hasChartData = filteredData.length > 0;
+
+  useEffect(() => {
+    if (!hasChartData) return;
+    const container = chartWrapperRef.current;
+    if (!container) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+
+      const { plotArea, xInverseScale, yInverseScale } = bridgeRef.current;
+      if (!plotArea || !xInverseScale || !yInverseScale) return;
+
+      const surfaceEl =
+        container.querySelector(".recharts-wrapper") ?? container;
+      const rect = surfaceEl.getBoundingClientRect();
+      const relX = event.clientX - rect.left;
+      const relY = event.clientY - rect.top;
+
+      if (
+        relX < plotArea.x ||
+        relX > plotArea.x + plotArea.width ||
+        relY < plotArea.y ||
+        relY > plotArea.y + plotArea.height
+      ) {
+        return;
+      }
+
+      const ctx = wheelContextRef.current;
+      const isZoomingIn = event.deltaY < 0;
+
+      if (isZoomingIn && !ctx.canZoomIn) {
+        if (ctx.isZoomed) {
+          event.preventDefault();
+        }
+        return;
+      }
+      if (!isZoomingIn && !ctx.isZoomed) {
+        return;
+      }
+
+      const rawAnchorX = xInverseScale(relX);
+      const rawAnchorY = yInverseScale(relY);
+
+      if (
+        typeof rawAnchorX !== "number" ||
+        typeof rawAnchorY !== "number" ||
+        !Number.isFinite(rawAnchorX) ||
+        !Number.isFinite(rawAnchorY)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      const intensity = clampNumber(Math.abs(event.deltaY) / 100, 0.15, 1.8);
+      const factor = isZoomingIn
+        ? Math.pow(WHEEL_ZOOM_BASE, intensity)
+        : Math.pow(1 / WHEEL_ZOOM_BASE, intensity);
+
+      setZoomDomain((prev) => {
+        const curX = prev?.x ?? ctx.fullXDomain;
+        const curY = prev?.y ?? ctx.fullYDomain;
+        const anchorX = clampNumber(rawAnchorX, curX[0], curX[1]);
+        const anchorY = clampNumber(rawAnchorY, curY[0], curY[1]);
+
+        const nextX = scaleAxisDomainAroundAnchor(
+          curX,
+          ctx.fullXDomain,
+          factor,
+          anchorX,
+        );
+        const nextY = scaleAxisDomainAroundAnchor(
+          curY,
+          ctx.fullYDomain,
+          factor,
+          anchorY,
+        );
+
+        if (!isZoomingIn) {
+          const xFullSpan = ctx.fullXDomain[1] - ctx.fullXDomain[0];
+          const yFullSpan = ctx.fullYDomain[1] - ctx.fullYDomain[0];
+          const xCovered = nextX[1] - nextX[0] >= xFullSpan * 0.97;
+          const yCovered = nextY[1] - nextY[0] >= yFullSpan * 0.97;
+          if (xCovered && yCovered) {
+            return null;
+          }
+        }
+
+        return { x: nextX, y: nextY };
+      });
+    };
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      container.removeEventListener("wheel", handleWheel);
+    };
+  }, [hasChartData]);
+
   const handleChartMouseUp = useCallback(() => {
     if (!dragSelectionRef.current) return;
     commitDragZoom();
@@ -590,7 +735,8 @@ export function RiskReturnChart({
           </CardTitle>
           <CardDescription>
             Nhìn nhanh mối quan hệ giữa mức sinh lời và rủi ro của từng mã cổ
-            phiếu. Kéo chọn vùng trên biểu đồ hoặc dùng nút để thu phóng.
+            phiếu. Kéo chọn vùng, lăn chuột tại vị trí con trỏ hoặc dùng nút để
+            thu phóng.
           </CardDescription>
         </div>
 
@@ -707,7 +853,7 @@ export function RiskReturnChart({
             )}
           </div>
         ) : (
-          <div className="relative">
+          <div ref={chartWrapperRef} className="relative">
             <ChartContainer
               config={chartConfig}
               className="h-[360px] w-full min-w-0 cursor-crosshair select-none text-foreground"
