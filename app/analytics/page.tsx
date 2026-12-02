@@ -95,6 +95,9 @@ export default function StockAnalyticsPage() {
   const [requestedSymbols, setRequestedSymbols] = useState<string[]>(
     DEFAULT_ANALYTICS_SYMBOLS,
   );
+  const [backendTotalStocks, setBackendTotalStocks] = useState<number | null>(
+    null,
+  );
   const [industryBySymbol, setIndustryBySymbol] = useState<
     Record<string, string>
   >({});
@@ -111,6 +114,7 @@ export default function StockAnalyticsPage() {
   const loadAnalyticsData = useCallback(async () => {
     try {
       let symbolsToAnalyze = DEFAULT_ANALYTICS_SYMBOLS;
+      let nextBackendTotal: number | null = null;
       let nextIndustryMap: Record<string, string> | null = null;
       let nextCompanyMap: Record<string, string> | null = null;
 
@@ -138,6 +142,7 @@ export default function StockAnalyticsPage() {
           }
 
           if (discoveredSymbols.size > 0) {
+            nextBackendTotal = discoveredSymbols.size;
             symbolsToAnalyze = Array.from(
               new Set([...discoveredSymbols, ...DEFAULT_ANALYTICS_SYMBOLS]),
             );
@@ -166,6 +171,7 @@ export default function StockAnalyticsPage() {
           return {
             response: analyticsResponse.data,
             symbols: symbolsToAnalyze,
+            backendTotal: nextBackendTotal,
             demoMode: false,
             industryMap: nextIndustryMap,
             companyMap: nextCompanyMap,
@@ -189,6 +195,7 @@ export default function StockAnalyticsPage() {
           days,
         ),
         symbols: DEFAULT_ANALYTICS_SYMBOLS,
+        backendTotal: nextBackendTotal,
         demoMode: true,
         industryMap: nextIndustryMap,
         companyMap: nextCompanyMap,
@@ -202,6 +209,7 @@ export default function StockAnalyticsPage() {
           days,
         ),
         symbols: DEFAULT_ANALYTICS_SYMBOLS,
+        backendTotal: null,
         demoMode: true,
         industryMap: null,
         companyMap: null,
@@ -220,6 +228,7 @@ export default function StockAnalyticsPage() {
       if (result.companyMap) {
         setCompanyNameBySymbol(result.companyMap);
       }
+      setBackendTotalStocks(result.backendTotal);
       setRequestedSymbols(result.symbols);
       setRawResponse(result.response);
       setIsDemoMode(result.demoMode);
@@ -241,6 +250,7 @@ export default function StockAnalyticsPage() {
       if (result.companyMap) {
         setCompanyNameBySymbol(result.companyMap);
       }
+      setBackendTotalStocks(result.backendTotal);
       setRequestedSymbols(result.symbols);
       setRawResponse(result.response);
       setIsDemoMode(result.demoMode);
@@ -389,7 +399,13 @@ export default function StockAnalyticsPage() {
         <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-foreground/80">
-              Mã phân tích ({analyzedSymbols.length}):
+              Mã phân tích ({analyzedSymbols.length}
+              {!isDemoMode &&
+              backendTotalStocks !== null &&
+              analyzedSymbols.length < backendTotalStocks
+                ? `/${backendTotalStocks} mã có lịch sử giá`
+                : ""}
+              ):
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {visibleSymbolBadges.map((s) => (
