@@ -10,6 +10,7 @@ import {
 import type { TooltipContentProps } from "recharts";
 import {
   CartesianGrid,
+  Cell,
   getRelativeCoordinate,
   ReferenceArea,
   ReferenceLine,
@@ -26,6 +27,7 @@ import {
   type PlotArea,
 } from "recharts";
 
+import { StockFilter } from "@/components/StockFilter";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -46,6 +48,7 @@ export interface RiskReturnPoint {
   risk: number;
   /** Return for the selected analysis period expressed as a percentage. */
   return: number;
+  sector?: string;
   sharpeRatio?: number;
   beta?: number;
 }
@@ -77,6 +80,15 @@ const MIN_ZOOM_SPAN = 1;
 const ZOOM_IN_FACTOR = 0.65;
 const DRAG_PIXEL_THRESHOLD = 12;
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
+const SECTOR_PALETTE = [
+  "#2563eb",
+  "#16a34a",
+  "#d97706",
+  "#9333ea",
+  "#dc2626",
+  "#0891b2",
+  "#db2777",
+];
 
 const chartConfig = {
   risk: {
@@ -196,8 +208,15 @@ function RiskReturnTooltip({ active, payload }: TooltipContentProps) {
   }
 
   return (
-    <div className="min-w-36 rounded-lg border border-border/50 bg-background px-3 py-2 text-xs shadow-xl">
-      <p className="mb-1.5 font-semibold text-foreground">{point.symbol}</p>
+    <div className="min-w-40 rounded-lg border border-border/50 bg-background px-3 py-2 text-xs shadow-xl">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <p className="font-semibold text-foreground">{point.symbol}</p>
+        {point.sector && (
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {point.sector}
+          </span>
+        )}
+      </div>
       <div className="grid gap-1 text-muted-foreground">
         <div className="flex items-center justify-between gap-4">
           <span>Risk</span>
@@ -228,6 +247,7 @@ export function RiskReturnChart({
   data = [],
   className,
 }: RiskReturnChartProps) {
+  const [selectedSector, setSelectedSector] = useState<string>("all");
   const [zoomDomain, setZoomDomain] = useState<AxisDomainBounds | null>(null);
   const [dragSelection, setDragSelection] = useState<{
     start: DragSelectionPoint;
@@ -251,20 +271,58 @@ export function RiskReturnChart({
     [data],
   );
 
+  const availableSectors = useMemo(() => {
+    const sectors = new Set<string>();
+    for (const point of validData) {
+      const trimmed = point.sector?.trim();
+      if (trimmed) {
+        sectors.add(trimmed);
+      }
+    }
+    return Array.from(sectors).sort((a, b) => a.localeCompare(b));
+  }, [validData]);
+
+  const activeSector = useMemo(() => {
+    if (selectedSector === "all") return "all";
+    const matched = availableSectors.find(
+      (sector) => sector.toLowerCase() === selectedSector.trim().toLowerCase(),
+    );
+    return matched ?? "all";
+  }, [availableSectors, selectedSector]);
+
+  const sectorColorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    availableSectors.forEach((sector, index) => {
+      map.set(
+        sector.toLowerCase(),
+        SECTOR_PALETTE[index % SECTOR_PALETTE.length],
+      );
+    });
+    return map;
+  }, [availableSectors]);
+
+  const filteredData = useMemo(() => {
+    if (activeSector === "all") return validData;
+    const target = activeSector.toLowerCase();
+    return validData.filter(
+      (point) => point.sector?.trim().toLowerCase() === target,
+    );
+  }, [validData, activeSector]);
+
   const fullXDomain = useMemo<[number, number]>(() => {
-    if (validData.length === 0) return [0, 50];
-    const minRisk = Math.min(...validData.map((point) => point.risk));
-    const maxRisk = Math.max(0, ...validData.map((point) => point.risk));
+    if (filteredData.length === 0) return [0, 50];
+    const minRisk = Math.min(...filteredData.map((point) => point.risk));
+    const maxRisk = Math.max(0, ...filteredData.map((point) => point.risk));
     const upperBound = Math.max(maxRisk * 1.12, 1);
     const lowerBound =
       minRisk < 0 ? Math.floor((minRisk * 1.12) / 10) * 10 : 0;
 
     return [lowerBound, Math.ceil(upperBound / 10) * 10];
-  }, [validData]);
+  }, [filteredData]);
 
   const fullYDomain = useMemo<[number, number]>(() => {
-    if (validData.length === 0) return [-10, 50];
-    const returns = validData.map((point) => point.return);
+    if (filteredData.length === 0) return [-10, 50];
+    const returns = filteredData.map((point) => point.return);
     const minReturn = Math.min(0, ...returns);
     const maxReturn = Math.max(0, ...returns);
     const range = Math.max(maxReturn - minReturn, 1);
@@ -274,27 +332,27 @@ export function RiskReturnChart({
       Math.floor((minReturn - padding) / 10) * 10,
       Math.ceil((maxReturn + padding) / 10) * 10,
     ];
-  }, [validData]);
+  }, [filteredData]);
 
   const activeXDomain = zoomDomain?.x ?? fullXDomain;
   const activeYDomain = zoomDomain?.y ?? fullYDomain;
   const isZoomed = zoomDomain !== null;
 
   const canZoomIn =
-    validData.length > 0 &&
+    filteredData.length > 0 &&
     (activeXDomain[1] - activeXDomain[0] > MIN_ZOOM_SPAN + 0.05 ||
       activeYDomain[1] - activeYDomain[0] > MIN_ZOOM_SPAN + 0.05);
 
   const visibleData = useMemo(() => {
-    if (!zoomDomain) return validData;
-    return validData.filter(
+    if (!zoomDomain) return filteredData;
+    return filteredData.filter(
       (point) =>
         point.risk >= activeXDomain[0] &&
         point.risk <= activeXDomain[1] &&
         point.return >= activeYDomain[0] &&
         point.return <= activeYDomain[1],
     );
-  }, [validData, zoomDomain, activeXDomain, activeYDomain]);
+  }, [filteredData, zoomDomain, activeXDomain, activeYDomain]);
 
   const xTicks = useMemo(
     () => createAdaptiveTicks(activeXDomain[0], activeXDomain[1]),
@@ -338,6 +396,13 @@ export function RiskReturnChart({
   }, [isZoomed, fullXDomain, fullYDomain]);
 
   const handleResetZoom = useCallback(() => {
+    setZoomDomain(null);
+    setDragSelection(null);
+    dragSelectionRef.current = null;
+  }, []);
+
+  const handleSectorChange = useCallback((sector: string) => {
+    setSelectedSector(sector);
     setZoomDomain(null);
     setDragSelection(null);
     dragSelectionRef.current = null;
@@ -452,7 +517,7 @@ export function RiskReturnChart({
 
   const handleChartMouseDown = useCallback(
     (_state: unknown, event: React.MouseEvent<SVGGraphicsElement>) => {
-      if (event.button !== 0 || validData.length === 0) return;
+      if (event.button !== 0 || filteredData.length === 0) return;
       const point = resolveChartPoint(event, false);
       if (!point) return;
 
@@ -460,7 +525,7 @@ export function RiskReturnChart({
       dragSelectionRef.current = nextSelection;
       setDragSelection(nextSelection);
     },
-    [resolveChartPoint, validData.length],
+    [resolveChartPoint, filteredData.length],
   );
 
   const handleChartMouseMove = useCallback(
@@ -498,49 +563,95 @@ export function RiskReturnChart({
           </CardDescription>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isZoomed && (
-            <span className="mr-1 rounded-md border border-border bg-muted/50 px-2 py-1 font-mono text-xs text-muted-foreground tabular-nums">
-              {formatPercent(activeXDomain[0])}–{formatPercent(activeXDomain[1])}
-            </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {availableSectors.length > 0 && (
+            <StockFilter
+              selectedSector={activeSector}
+              onSectorChange={handleSectorChange}
+              availableSectors={availableSectors}
+              includeDefaults={false}
+            />
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleZoomIn}
-            disabled={!canZoomIn}
-            title="Phóng to quanh tâm"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-            Phóng to
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleZoomOut}
-            disabled={!isZoomed}
-            title="Thu nhỏ"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-            Thu nhỏ
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleResetZoom}
-            disabled={!isZoomed}
-            title="Đặt lại vùng nhìn ban đầu"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Đặt lại
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isZoomed && (
+              <span className="mr-1 rounded-md border border-border bg-muted/50 px-2 py-1 font-mono text-xs text-muted-foreground tabular-nums">
+                {formatPercent(activeXDomain[0])}–{formatPercent(activeXDomain[1])}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleZoomIn}
+              disabled={!canZoomIn}
+              title="Phóng to quanh tâm"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+              Phóng to
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleZoomOut}
+              disabled={!isZoomed}
+              title="Thu nhỏ"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+              Thu nhỏ
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleResetZoom}
+              disabled={!isZoomed}
+              title="Đặt lại vùng nhìn ban đầu"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Đặt lại
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="pt-2">
-        {validData.length === 0 ? (
+        {availableSectors.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {availableSectors.map((sector) => {
+              const color =
+                sectorColorMap.get(sector.toLowerCase()) ?? "var(--color-risk)";
+              const isSelected =
+                activeSector === "all" ||
+                activeSector.toLowerCase() === sector.toLowerCase();
+              return (
+                <button
+                  key={sector}
+                  type="button"
+                  onClick={() =>
+                    handleSectorChange(
+                      activeSector.toLowerCase() === sector.toLowerCase()
+                        ? "all"
+                        : sector,
+                    )
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors",
+                    isSelected
+                      ? "border-border bg-background text-foreground"
+                      : "border-transparent bg-muted/40 opacity-50 hover:opacity-80",
+                  )}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: color }}
+                  />
+                  <span>{sector}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {filteredData.length === 0 ? (
           <div
             className="flex h-[360px] items-center justify-center text-sm text-muted-foreground"
             role="status"
@@ -637,7 +748,19 @@ export function RiskReturnChart({
                     fontSize: 12,
                     fontWeight: 600,
                   }}
-                />
+                >
+                  {visibleData.map((point) => (
+                    <Cell
+                      key={point.symbol}
+                      fill={
+                        point.sector
+                          ? (sectorColorMap.get(point.sector.trim().toLowerCase()) ??
+                            "var(--color-risk)")
+                          : "var(--color-risk)"
+                      }
+                    />
+                  ))}
+                </Scatter>
                 {dragSelection && (
                   <ReferenceArea
                     x1={Math.min(dragSelection.start.x, dragSelection.end.x)}
