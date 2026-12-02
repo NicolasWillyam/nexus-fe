@@ -35,6 +35,7 @@ import { usePriceStream } from "@/hooks/usePriceStream";
 import {
   createDemoAnalyticsResponse,
   DEFAULT_ANALYTICS_SYMBOLS,
+  isValidIndustryLabel,
   resolveStockSector,
   type AnalyticsSummaryResponse,
 } from "@/lib/analytics-data";
@@ -68,6 +69,18 @@ const STROKE_COLORS = [
   "#ea580c",
   "#0d9488",
   "#7c3aed",
+  "#0284c7",
+  "#15803d",
+  "#b91c1c",
+  "#b45309",
+  "#7e22ce",
+  "#0e7490",
+  "#be185d",
+  "#4338ca",
+  "#4d7c0f",
+  "#c2410c",
+  "#0f766e",
+  "#6d28d9",
 ];
 
 export default function StockAnalyticsPage() {
@@ -126,7 +139,7 @@ export default function StockAnalyticsPage() {
         for (const item of stocksResult.value.data) {
           const sym = item.symbol?.trim().toUpperCase();
           const ind = item.industry?.trim();
-          if (sym && ind) {
+          if (sym && ind && isValidIndustryLabel(ind)) {
             map[sym] = ind;
           }
         }

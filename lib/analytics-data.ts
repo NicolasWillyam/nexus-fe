@@ -38,40 +38,177 @@ export interface AnalyticsSummaryResponse {
   data: Record<string, StockMetricsData>;
 }
 
+export const ALL_STANDARD_SECTORS = [
+  "Technology",
+  "Healthcare",
+  "Finance",
+  "Energy",
+  "Consumer",
+  "Communication",
+  "Industrials",
+  "Materials",
+  "Utilities",
+  "Real Estate",
+] as const;
+
+/**
+ * Twelve Data `/stocks` trả về loại chứng khoán (như "Common Stock") trong trường `type`,
+ * được backend lưu vào cột `industry`. Các giá trị này không phải ngành nghề kinh doanh.
+ */
+const NON_SECTOR_INDUSTRY_VALUES = new Set([
+  "common stock",
+  "ordinary shares",
+  "preferred stock",
+  "etf",
+  "etn",
+  "reit",
+  "adr",
+  "gdr",
+  "depositary receipt",
+  "mutual fund",
+  "closed-end fund",
+  "index",
+  "warrant",
+  "right",
+  "unit",
+  "n/a",
+  "unknown",
+  "none",
+  "-",
+]);
+
 export const DEFAULT_ANALYTICS_SYMBOLS = [
   "AAPL",
   "MSFT",
   "NVDA",
   "GOOGL",
+  "META",
   "AMZN",
   "TSLA",
+  "WMT",
+  "HD",
   "JPM",
   "V",
+  "MA",
+  "BAC",
   "JNJ",
   "UNH",
+  "LLY",
+  "ABBV",
   "XOM",
   "CVX",
+  "CAT",
+  "HON",
+  "LIN",
+  "NEE",
+  "AMT",
 ];
 
 export const SYMBOL_SECTOR_MAP: Record<string, string> = {
+  // Technology
   AAPL: "Technology",
   MSFT: "Technology",
   NVDA: "Technology",
-  GOOGL: "Technology",
-  META: "Technology",
+  AVGO: "Technology",
   AMD: "Technology",
+  CSCO: "Technology",
+  ORCL: "Technology",
+  ADBE: "Technology",
+  CRM: "Technology",
+  INTC: "Technology",
+  QCOM: "Technology",
+  TXN: "Technology",
+  IBM: "Technology",
+  NOW: "Technology",
+  INTU: "Technology",
+  // Communication
+  GOOGL: "Communication",
+  GOOG: "Communication",
+  META: "Communication",
+  DIS: "Communication",
+  NFLX: "Communication",
+  CMCSA: "Communication",
+  T: "Communication",
+  VZ: "Communication",
+  TMUS: "Communication",
+  // Consumer
   AMZN: "Consumer",
   TSLA: "Consumer",
   WMT: "Consumer",
+  HD: "Consumer",
+  PG: "Consumer",
+  KO: "Consumer",
+  PEP: "Consumer",
+  COST: "Consumer",
+  MCD: "Consumer",
+  NKE: "Consumer",
+  SBUX: "Consumer",
+  LOW: "Consumer",
+  // Finance
   JPM: "Finance",
   V: "Finance",
+  MA: "Finance",
   BAC: "Finance",
+  "BRK.A": "Finance",
+  "BRK.B": "Finance",
+  WFC: "Finance",
+  GS: "Finance",
+  MS: "Finance",
+  BLK: "Finance",
+  AXP: "Finance",
+  C: "Finance",
+  // Healthcare
   JNJ: "Healthcare",
   UNH: "Healthcare",
+  LLY: "Healthcare",
+  ABBV: "Healthcare",
   PFE: "Healthcare",
+  MRK: "Healthcare",
+  TMO: "Healthcare",
+  ABT: "Healthcare",
+  AMGN: "Healthcare",
+  // Energy
   XOM: "Energy",
   CVX: "Energy",
+  COP: "Energy",
+  SLB: "Energy",
+  EOG: "Energy",
+  OXY: "Energy",
+  // Industrials
+  CAT: "Industrials",
+  HON: "Industrials",
+  BA: "Industrials",
+  GE: "Industrials",
+  UPS: "Industrials",
+  UNP: "Industrials",
+  RTX: "Industrials",
+  LMT: "Industrials",
+  TCM: "Industrials",
+  // Materials
+  LIN: "Materials",
+  APD: "Materials",
+  SHW: "Materials",
+  FCX: "Materials",
+  NEM: "Materials",
+  // Utilities
+  NEE: "Utilities",
+  DUK: "Utilities",
+  SO: "Utilities",
+  D: "Utilities",
+  AEP: "Utilities",
+  // Real Estate
+  AMT: "Real Estate",
+  PLD: "Real Estate",
+  EQIX: "Real Estate",
+  CCI: "Real Estate",
+  SPG: "Real Estate",
 };
+
+export function isValidIndustryLabel(industry?: string | null): boolean {
+  const trimmed = industry?.trim();
+  if (!trimmed) return false;
+  return !NON_SECTOR_INDUSTRY_VALUES.has(trimmed.toLowerCase());
+}
 
 export function resolveStockSector(
   symbol: string,
@@ -79,7 +216,9 @@ export function resolveStockSector(
 ): string | undefined {
   const normalized = symbol.trim().toUpperCase();
   const apiIndustry = industryBySymbol?.[normalized]?.trim();
-  if (apiIndustry) return apiIndustry;
+  if (apiIndustry && isValidIndustryLabel(apiIndustry)) {
+    return apiIndustry;
+  }
   return SYMBOL_SECTOR_MAP[normalized];
 }
 
@@ -130,6 +269,15 @@ export const DEMO_STOCK_PROFILES: Record<string, DemoSeedProfile> = {
     bullish: true,
     basePrice: 176.8,
   },
+  META: {
+    annualReturn: 0.462,
+    volatility: 0.354,
+    beta: 1.32,
+    sharpe: 1.27,
+    rsi: 62.5,
+    bullish: true,
+    basePrice: 592.3,
+  },
   AMZN: {
     annualReturn: 0.348,
     volatility: 0.289,
@@ -147,6 +295,24 @@ export const DEMO_STOCK_PROFILES: Record<string, DemoSeedProfile> = {
     rsi: 63.4,
     bullish: true,
     basePrice: 342.1,
+  },
+  WMT: {
+    annualReturn: 0.285,
+    volatility: 0.168,
+    beta: 0.62,
+    sharpe: 1.42,
+    rsi: 64.1,
+    bullish: true,
+    basePrice: 91.4,
+  },
+  HD: {
+    annualReturn: 0.198,
+    volatility: 0.214,
+    beta: 0.96,
+    sharpe: 0.88,
+    rsi: 54.8,
+    bullish: true,
+    basePrice: 408.2,
   },
   JPM: {
     annualReturn: 0.224,
@@ -166,6 +332,24 @@ export const DEMO_STOCK_PROFILES: Record<string, DemoSeedProfile> = {
     bullish: true,
     basePrice: 311.8,
   },
+  MA: {
+    annualReturn: 0.204,
+    volatility: 0.174,
+    beta: 0.85,
+    sharpe: 1.05,
+    rsi: 55.2,
+    bullish: true,
+    basePrice: 521.6,
+  },
+  BAC: {
+    annualReturn: 0.264,
+    volatility: 0.242,
+    beta: 1.14,
+    sharpe: 1.01,
+    rsi: 57.6,
+    bullish: true,
+    basePrice: 45.8,
+  },
   JNJ: {
     annualReturn: 0.068,
     volatility: 0.134,
@@ -184,6 +368,24 @@ export const DEMO_STOCK_PROFILES: Record<string, DemoSeedProfile> = {
     bullish: false,
     basePrice: 582.5,
   },
+  LLY: {
+    annualReturn: 0.436,
+    volatility: 0.308,
+    beta: 0.76,
+    sharpe: 1.34,
+    rsi: 60.4,
+    bullish: true,
+    basePrice: 814.5,
+  },
+  ABBV: {
+    annualReturn: 0.184,
+    volatility: 0.188,
+    beta: 0.65,
+    sharpe: 0.89,
+    rsi: 52.8,
+    bullish: true,
+    basePrice: 189.4,
+  },
   XOM: {
     annualReturn: 0.132,
     volatility: 0.226,
@@ -201,6 +403,51 @@ export const DEMO_STOCK_PROFILES: Record<string, DemoSeedProfile> = {
     rsi: 43.1,
     bullish: false,
     basePrice: 158.4,
+  },
+  CAT: {
+    annualReturn: 0.256,
+    volatility: 0.268,
+    beta: 1.09,
+    sharpe: 0.91,
+    rsi: 56.3,
+    bullish: true,
+    basePrice: 388.7,
+  },
+  HON: {
+    annualReturn: 0.142,
+    volatility: 0.184,
+    beta: 0.87,
+    sharpe: 0.72,
+    rsi: 51.1,
+    bullish: true,
+    basePrice: 224.6,
+  },
+  LIN: {
+    annualReturn: 0.168,
+    volatility: 0.164,
+    beta: 0.79,
+    sharpe: 0.93,
+    rsi: 53.5,
+    bullish: true,
+    basePrice: 461.2,
+  },
+  NEE: {
+    annualReturn: 0.156,
+    volatility: 0.228,
+    beta: 0.68,
+    sharpe: 0.64,
+    rsi: 48.9,
+    bullish: false,
+    basePrice: 77.4,
+  },
+  AMT: {
+    annualReturn: 0.114,
+    volatility: 0.236,
+    beta: 0.82,
+    sharpe: 0.45,
+    rsi: 46.2,
+    bullish: false,
+    basePrice: 204.8,
   },
 };
 

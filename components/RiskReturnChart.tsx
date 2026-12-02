@@ -29,6 +29,7 @@ import {
 
 import { StockFilter } from "@/components/StockFilter";
 import { Button } from "@/components/ui/button";
+import { ALL_STANDARD_SECTORS } from "@/lib/analytics-data";
 import {
   Card,
   CardContent,
@@ -88,6 +89,10 @@ const SECTOR_PALETTE = [
   "#dc2626",
   "#0891b2",
   "#db2777",
+  "#4f46e5",
+  "#65a30d",
+  "#ea580c",
+  "#0d9488",
 ];
 
 const chartConfig = {
@@ -271,15 +276,41 @@ export function RiskReturnChart({
     [data],
   );
 
+  const sectorCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const point of validData) {
+      const trimmed = point.sector?.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [validData]);
+
   const availableSectors = useMemo(() => {
-    const sectors = new Set<string>();
+    const dataSectors = new Map<string, string>();
     for (const point of validData) {
       const trimmed = point.sector?.trim();
       if (trimmed) {
-        sectors.add(trimmed);
+        dataSectors.set(trimmed.toLowerCase(), trimmed);
       }
     }
-    return Array.from(sectors).sort((a, b) => a.localeCompare(b));
+
+    if (dataSectors.size === 0) {
+      return [];
+    }
+
+    const merged = new Map<string, string>();
+    for (const sector of ALL_STANDARD_SECTORS) {
+      merged.set(sector.toLowerCase(), sector);
+    }
+    for (const [key, label] of dataSectors.entries()) {
+      if (!merged.has(key)) {
+        merged.set(key, label);
+      }
+    }
+
+    return Array.from(merged.values());
   }, [validData]);
 
   const activeSector = useMemo(() => {
@@ -618,26 +649,26 @@ export function RiskReturnChart({
         {availableSectors.length > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {availableSectors.map((sector) => {
-              const color =
-                sectorColorMap.get(sector.toLowerCase()) ?? "var(--color-risk)";
+              const key = sector.toLowerCase();
+              const color = sectorColorMap.get(key) ?? "var(--color-risk)";
+              const count = sectorCounts.get(key) ?? 0;
               const isSelected =
-                activeSector === "all" ||
-                activeSector.toLowerCase() === sector.toLowerCase();
+                activeSector === "all" || activeSector.toLowerCase() === key;
               return (
                 <button
                   key={sector}
                   type="button"
                   onClick={() =>
                     handleSectorChange(
-                      activeSector.toLowerCase() === sector.toLowerCase()
-                        ? "all"
-                        : sector,
+                      activeSector.toLowerCase() === key ? "all" : sector,
                     )
                   }
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors",
                     isSelected
-                      ? "border-border bg-background text-foreground"
+                      ? count > 0
+                        ? "border-border bg-background text-foreground"
+                        : "border-border/70 bg-muted/40 text-muted-foreground"
                       : "border-transparent bg-muted/40 opacity-50 hover:opacity-80",
                   )}
                 >
@@ -646,6 +677,9 @@ export function RiskReturnChart({
                     style={{ backgroundColor: color }}
                   />
                   <span>{sector}</span>
+                  <span className="font-mono text-[10px] opacity-75 tabular-nums">
+                    ({count})
+                  </span>
                 </button>
               );
             })}
@@ -653,10 +687,24 @@ export function RiskReturnChart({
         )}
         {filteredData.length === 0 ? (
           <div
-            className="flex h-[360px] items-center justify-center text-sm text-muted-foreground"
+            className="flex h-[360px] flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground"
             role="status"
           >
-            Chưa có đủ dữ liệu risk và return để hiển thị biểu đồ.
+            <span>
+              {activeSector !== "all"
+                ? `Không có mã cổ phiếu nào thuộc ngành "${activeSector}" trong dữ liệu hiện tại.`
+                : "Chưa có đủ dữ liệu risk và return để hiển thị biểu đồ."}
+            </span>
+            {activeSector !== "all" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSectorChange("all")}
+              >
+                Xem tất cả ngành
+              </Button>
+            )}
           </div>
         ) : (
           <div className="relative">
