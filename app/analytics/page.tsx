@@ -417,7 +417,13 @@ export default function StockAnalyticsPage() {
         enabled={streamEnabled}
         selectedSymbol={activeStreamSymbol}
         onSelectSymbol={setActiveStreamSymbol}
-        onToggleEnabled={() => setStreamEnabled((prev) => !prev)}
+        onToggleEnabled={() => {
+          const next = !streamEnabled;
+          setStreamEnabled(next);
+          if (next) {
+            reconnectStream();
+          }
+        }}
         onReconnect={reconnectStream}
       />
 

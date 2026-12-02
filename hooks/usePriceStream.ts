@@ -103,6 +103,11 @@ export function usePriceStream({
     [symbols],
   );
 
+  const allowedSymbols = useMemo(() => {
+    if (!normalizedSymbolsKey) return null;
+    return new Set(normalizedSymbolsKey.split(","));
+  }, [normalizedSymbolsKey]);
+
   const streamUrl = useMemo(() => {
     const list = normalizedSymbolsKey ? normalizedSymbolsKey.split(",") : undefined;
     return buildStreamUrl(url, list);
@@ -140,6 +145,8 @@ export function usePriceStream({
         if (!isValidPriceTick(parsed)) return;
 
         const symbol = parsed.symbol.trim().toUpperCase();
+        if (allowedSymbols && !allowedSymbols.has(symbol)) return;
+
         const normalizedTick: PriceTick = {
           symbol,
           price: parsed.price,
@@ -214,7 +221,7 @@ export function usePriceStream({
       }
       source.close();
     };
-  }, [enabled, streamUrl, maxHistoryPerSymbol, reconnectNonce]);
+  }, [enabled, streamUrl, allowedSymbols, maxHistoryPerSymbol, reconnectNonce]);
 
   const effectiveStatus: PriceStreamStatus = enabled ? status : "disconnected";
   const effectiveError = enabled ? error : null;
