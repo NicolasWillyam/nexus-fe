@@ -26,6 +26,7 @@ export interface RiskMetricsData {
 }
 
 export interface StockMetricsData {
+  error?: string;
   performance?: StockPerformanceData;
   trend_indicators?: TrendIndicatorsData;
   risk_metrics?: RiskMetricsData;
@@ -71,6 +72,7 @@ const NON_SECTOR_INDUSTRY_VALUES = new Set([
   "warrant",
   "right",
   "unit",
+  "etp",
   "n/a",
   "unknown",
   "none",
@@ -121,6 +123,21 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   IBM: "Technology",
   NOW: "Technology",
   INTU: "Technology",
+  AMAT: "Technology",
+  MU: "Technology",
+  LRCX: "Technology",
+  KLAC: "Technology",
+  SNPS: "Technology",
+  CDNS: "Technology",
+  PANW: "Technology",
+  CRWD: "Technology",
+  PLTR: "Technology",
+  SNOW: "Technology",
+  NET: "Technology",
+  DDOG: "Technology",
+  ZS: "Technology",
+  SHOP: "Technology",
+  ACN: "Technology",
   // Communication
   GOOGL: "Communication",
   GOOG: "Communication",
@@ -131,6 +148,11 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   T: "Communication",
   VZ: "Communication",
   TMUS: "Communication",
+  CHTR: "Communication",
+  EA: "Communication",
+  TTWO: "Communication",
+  SPOT: "Communication",
+  ROKU: "Communication",
   // Consumer
   AMZN: "Consumer",
   TSLA: "Consumer",
@@ -144,6 +166,18 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   NKE: "Consumer",
   SBUX: "Consumer",
   LOW: "Consumer",
+  TGT: "Consumer",
+  BKNG: "Consumer",
+  TJX: "Consumer",
+  MDLZ: "Consumer",
+  CL: "Consumer",
+  CMG: "Consumer",
+  MAR: "Consumer",
+  F: "Consumer",
+  GM: "Consumer",
+  PM: "Consumer",
+  MO: "Consumer",
+  EL: "Consumer",
   // Finance
   JPM: "Finance",
   V: "Finance",
@@ -157,6 +191,17 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   BLK: "Finance",
   AXP: "Finance",
   C: "Finance",
+  SCHW: "Finance",
+  SPGI: "Finance",
+  CB: "Finance",
+  PGR: "Finance",
+  COF: "Finance",
+  PYPL: "Finance",
+  USB: "Finance",
+  PNC: "Finance",
+  MCO: "Finance",
+  ICE: "Finance",
+  CME: "Finance",
   // Healthcare
   JNJ: "Healthcare",
   UNH: "Healthcare",
@@ -167,6 +212,18 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   TMO: "Healthcare",
   ABT: "Healthcare",
   AMGN: "Healthcare",
+  DHR: "Healthcare",
+  BMY: "Healthcare",
+  GILD: "Healthcare",
+  ISRG: "Healthcare",
+  VRTX: "Healthcare",
+  CVS: "Healthcare",
+  CI: "Healthcare",
+  MDT: "Healthcare",
+  SYK: "Healthcare",
+  BSX: "Healthcare",
+  REGN: "Healthcare",
+  ZTS: "Healthcare",
   // Energy
   XOM: "Energy",
   CVX: "Energy",
@@ -174,6 +231,12 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   SLB: "Energy",
   EOG: "Energy",
   OXY: "Energy",
+  MPC: "Energy",
+  PSX: "Energy",
+  VLO: "Energy",
+  HAL: "Energy",
+  KMI: "Energy",
+  WMB: "Energy",
   // Industrials
   CAT: "Industrials",
   HON: "Industrials",
@@ -183,6 +246,16 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   UNP: "Industrials",
   RTX: "Industrials",
   LMT: "Industrials",
+  DE: "Industrials",
+  MMM: "Industrials",
+  ETN: "Industrials",
+  ADP: "Industrials",
+  FDX: "Industrials",
+  CSX: "Industrials",
+  NSC: "Industrials",
+  NOC: "Industrials",
+  GD: "Industrials",
+  UBER: "Industrials",
   TCM: "Industrials",
   // Materials
   LIN: "Materials",
@@ -190,19 +263,86 @@ export const SYMBOL_SECTOR_MAP: Record<string, string> = {
   SHW: "Materials",
   FCX: "Materials",
   NEM: "Materials",
+  ECL: "Materials",
+  DD: "Materials",
+  DOW: "Materials",
+  NUE: "Materials",
+  PPG: "Materials",
   // Utilities
   NEE: "Utilities",
   DUK: "Utilities",
   SO: "Utilities",
   D: "Utilities",
   AEP: "Utilities",
+  EXC: "Utilities",
+  SRE: "Utilities",
+  XEL: "Utilities",
+  ED: "Utilities",
+  AWK: "Utilities",
   // Real Estate
   AMT: "Real Estate",
   PLD: "Real Estate",
   EQIX: "Real Estate",
   CCI: "Real Estate",
   SPG: "Real Estate",
+  O: "Real Estate",
+  PSA: "Real Estate",
+  DLR: "Real Estate",
+  WELL: "Real Estate",
 };
+
+const COMPANY_SECTOR_KEYWORDS: Array<{ sector: string; pattern: RegExp }> = [
+  {
+    sector: "Healthcare",
+    pattern:
+      /\b(pharma|pharmaceuticals?|biotech|bio|therapeutics|medical|health|healthcare|hospital|diagnostics|oncology|clinic|medtech|surgical|biosciences)\b/i,
+  },
+  {
+    sector: "Finance",
+    pattern:
+      /\b(bank|bancorp|financial|finance|insurance|capital|credit|mortgage|asset management|securities|investment|holdings? corp|payments?)\b/i,
+  },
+  {
+    sector: "Energy",
+    pattern:
+      /\b(energy|oil|gas|petroleum|pipeline|refining|drilling|oilfield|fuels?|exploration|crude)\b/i,
+  },
+  {
+    sector: "Utilities",
+    pattern:
+      /\b(utilities|utility|electric|power|water|grid|natural gas)\b/i,
+  },
+  {
+    sector: "Real Estate",
+    pattern:
+      /\b(realty|real estate|properties|property|reit|towers?|storage|apartments?)\b/i,
+  },
+  {
+    sector: "Materials",
+    pattern:
+      /\b(materials|chemicals?|mining|metals?|steel|copper|gold|aluminum|industrial gases|coatings)\b/i,
+  },
+  {
+    sector: "Industrials",
+    pattern:
+      /\b(aerospace|defense|aviation|airlines?|railroad|freight|logistics|machinery|industrial|manufacturing|engineering|construction|transport)\b/i,
+  },
+  {
+    sector: "Communication",
+    pattern:
+      /\b(communications?|telecom|wireless|media|entertainment|broadcasting|streaming|publishing|interactive)\b/i,
+  },
+  {
+    sector: "Technology",
+    pattern:
+      /\b(technologies|technology|software|semiconductor|micro|chips?|cloud|cyber|security|systems|networks?|data|computing|digital)\b/i,
+  },
+  {
+    sector: "Consumer",
+    pattern:
+      /\b(retail|stores?|foods?|beverage|restaurant|apparel|footwear|motors?|automotive|hotels?|resorts?|cruise|consumer|supermarket)\b/i,
+  },
+];
 
 export function isValidIndustryLabel(industry?: string | null): boolean {
   const trimmed = industry?.trim();
@@ -210,16 +350,37 @@ export function isValidIndustryLabel(industry?: string | null): boolean {
   return !NON_SECTOR_INDUSTRY_VALUES.has(trimmed.toLowerCase());
 }
 
+export function inferSectorFromCompanyName(
+  companyName?: string | null,
+): string | undefined {
+  const trimmed = companyName?.trim();
+  if (!trimmed) return undefined;
+
+  for (const rule of COMPANY_SECTOR_KEYWORDS) {
+    if (rule.pattern.test(trimmed)) {
+      return rule.sector;
+    }
+  }
+
+  return undefined;
+}
+
 export function resolveStockSector(
   symbol: string,
   industryBySymbol?: Record<string, string>,
+  companyNameBySymbol?: Record<string, string>,
 ): string | undefined {
   const normalized = symbol.trim().toUpperCase();
   const apiIndustry = industryBySymbol?.[normalized]?.trim();
   if (apiIndustry && isValidIndustryLabel(apiIndustry)) {
     return apiIndustry;
   }
-  return SYMBOL_SECTOR_MAP[normalized];
+
+  if (SYMBOL_SECTOR_MAP[normalized]) {
+    return SYMBOL_SECTOR_MAP[normalized];
+  }
+
+  return inferSectorFromCompanyName(companyNameBySymbol?.[normalized]);
 }
 
 interface DemoSeedProfile {

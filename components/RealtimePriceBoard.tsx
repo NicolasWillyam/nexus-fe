@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   Pause,
@@ -91,6 +91,8 @@ function StatusIndicator({ status }: { status: PriceStreamStatus }) {
   }
 }
 
+const DEFAULT_VISIBLE_TILES = 18;
+
 export function RealtimePriceBoard({
   symbols,
   prices,
@@ -104,13 +106,22 @@ export function RealtimePriceBoard({
   onReconnect,
   className,
 }: RealtimePriceBoardProps) {
+  const [showAll, setShowAll] = useState(false);
+
+  const visibleSymbols = useMemo(() => {
+    if (showAll || symbols.length <= DEFAULT_VISIBLE_TILES) {
+      return symbols;
+    }
+    return symbols.slice(0, DEFAULT_VISIBLE_TILES);
+  }, [showAll, symbols]);
+
   const orderedEntries = useMemo(
     () =>
-      symbols.map((symbol) => ({
+      visibleSymbols.map((symbol) => ({
         symbol,
         entry: prices[symbol],
       })),
-    [symbols, prices],
+    [visibleSymbols, prices],
   );
 
   return (
@@ -246,6 +257,21 @@ export function RealtimePriceBoard({
             );
           })}
         </div>
+
+        {symbols.length > DEFAULT_VISIBLE_TILES && (
+          <div className="flex justify-center pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAll((prev) => !prev)}
+            >
+              {showAll
+                ? "Thu gọn bảng giá"
+                : `Xem tất cả ${symbols.length} mã (+${symbols.length - DEFAULT_VISIBLE_TILES} mã)`}
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

@@ -50,12 +50,14 @@ import {
   CartesianGrid,
 } from "recharts";
 
-interface StockIndustryItem {
+interface StockMetadataItem {
   symbol: string;
+  company_name?: string | null;
   industry?: string | null;
 }
 
 const DEFAULT_BENCHMARK = "AAPL";
+const MAX_VISIBLE_BADGES = 16;
 const STROKE_COLORS = [
   "#2563eb",
   "#16a34a",
@@ -84,13 +86,19 @@ const STROKE_COLORS = [
 ];
 
 export default function StockAnalyticsPage() {
-  const [selectedSymbols] = useState<string[]>(DEFAULT_ANALYTICS_SYMBOLS);
   const [benchmark] = useState<string>(DEFAULT_BENCHMARK);
   const [days, setDays] = useState<number>(252);
+  const [showAllBadges, setShowAllBadges] = useState<boolean>(false);
 
   const [rawResponse, setRawResponse] =
     useState<AnalyticsSummaryResponse | null>(null);
+  const [requestedSymbols, setRequestedSymbols] = useState<string[]>(
+    DEFAULT_ANALYTICS_SYMBOLS,
+  );
   const [industryBySymbol, setIndustryBySymbol] = useState<
+    Record<string, string>
+  >({});
+  const [companyNameBySymbol, setCompanyNameBySymbol] = useState<
     Record<string, string>
   >({});
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
@@ -100,85 +108,106 @@ export default function StockAnalyticsPage() {
     DEFAULT_ANALYTICS_SYMBOLS[0],
   );
 
-  const {
-    prices: livePrices,
-    history: livePriceHistory,
-    status: streamStatus,
-    error: streamError,
-    lastUpdated: streamLastUpdated,
-    reconnect: reconnectStream,
-  } = usePriceStream({
-    symbols: selectedSymbols,
-    enabled: streamEnabled,
-  });
-
   const loadAnalyticsData = useCallback(async () => {
-    if (selectedSymbols.length === 0) {
-      return null;
-    }
-
     try {
+      let symbolsToAnalyze = DEFAULT_ANALYTICS_SYMBOLS;
+      let nextIndustryMap: Record<string, string> | null = null;
+      let nextCompanyMap: Record<string, string> | null = null;
+
+      try {
+        const stocksResponse = await apiClient.get<StockMetadataItem[]>("/stocks");
+        if (Array.isArray(stocksResponse.data) && stocksResponse.data.length > 0) {
+          const industryMap: Record<string, string> = {};
+          const companyMap: Record<string, string> = {};
+          const discoveredSymbols = new Set<string>();
+
+          for (const item of stocksResponse.data) {
+            const sym = item.symbol?.trim().toUpperCase();
+            if (!sym) continue;
+            discoveredSymbols.add(sym);
+
+            const ind = item.industry?.trim();
+            if (ind && isValidIndustryLabel(ind)) {
+              industryMap[sym] = ind;
+            }
+
+            const companyName = item.company_name?.trim();
+            if (companyName) {
+              companyMap[sym] = companyName;
+            }
+          }
+
+          if (discoveredSymbols.size > 0) {
+            symbolsToAnalyze = Array.from(
+              new Set([...discoveredSymbols, ...DEFAULT_ANALYTICS_SYMBOLS]),
+            );
+          }
+          nextIndustryMap = industryMap;
+          nextCompanyMap = companyMap;
+        }
+      } catch {
+        // Fallback to default symbol universe when /stocks is unavailable
+      }
+
       const params = new URLSearchParams();
-      selectedSymbols.forEach((s) => params.append("symbols", s));
+      symbolsToAnalyze.forEach((s) => params.append("symbols", s));
       params.append("benchmark_symbol", benchmark);
       params.append("days", days.toString());
 
-      const [analyticsResult, stocksResult] = await Promise.allSettled([
-        apiClient.get<AnalyticsSummaryResponse>(
+      try {
+        const analyticsResponse = await apiClient.get<AnalyticsSummaryResponse>(
           `/analytics/stock-summary?${params.toString()}`,
-        ),
-        apiClient.get<StockIndustryItem[]>("/stocks"),
-      ]);
+        );
 
-      let nextIndustryMap: Record<string, string> | null = null;
-      if (
-        stocksResult.status === "fulfilled" &&
-        Array.isArray(stocksResult.value.data)
-      ) {
-        const map: Record<string, string> = {};
-        for (const item of stocksResult.value.data) {
-          const sym = item.symbol?.trim().toUpperCase();
-          const ind = item.industry?.trim();
-          if (sym && ind && isValidIndustryLabel(ind)) {
-            map[sym] = ind;
-          }
+        if (
+          analyticsResponse.data?.data &&
+          Object.keys(analyticsResponse.data.data).length > 0
+        ) {
+          return {
+            response: analyticsResponse.data,
+            symbols: symbolsToAnalyze,
+            demoMode: false,
+            industryMap: nextIndustryMap,
+            companyMap: nextCompanyMap,
+          };
         }
-        nextIndustryMap = map;
-      }
-
-      if (
-        analyticsResult.status === "fulfilled" &&
-        analyticsResult.value.data?.data &&
-        Object.keys(analyticsResult.value.data.data).length > 0
-      ) {
-        return {
-          response: analyticsResult.value.data,
-          demoMode: false,
-          industryMap: nextIndustryMap,
-        };
-      }
-
-      if (analyticsResult.status === "rejected") {
+      } catch (analyticsError) {
+        const message =
+          analyticsError instanceof Error
+            ? analyticsError.message
+            : "Network Error";
         console.warn(
           "Backend analytics API chưa sẵn sàng, chuyển sang dữ liệu demo:",
-          analyticsResult.reason?.message ?? "Network Error",
+          message,
         );
       }
 
       return {
-        response: createDemoAnalyticsResponse(selectedSymbols, benchmark, days),
+        response: createDemoAnalyticsResponse(
+          DEFAULT_ANALYTICS_SYMBOLS,
+          benchmark,
+          days,
+        ),
+        symbols: DEFAULT_ANALYTICS_SYMBOLS,
         demoMode: true,
         industryMap: nextIndustryMap,
+        companyMap: nextCompanyMap,
       };
     } catch (error) {
       console.warn("Sử dụng dữ liệu mẫu Analytics:", error);
       return {
-        response: createDemoAnalyticsResponse(selectedSymbols, benchmark, days),
+        response: createDemoAnalyticsResponse(
+          DEFAULT_ANALYTICS_SYMBOLS,
+          benchmark,
+          days,
+        ),
+        symbols: DEFAULT_ANALYTICS_SYMBOLS,
         demoMode: true,
         industryMap: null,
+        companyMap: null,
       };
     }
-  }, [selectedSymbols, benchmark, days]);
+  }, [benchmark, days]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +217,10 @@ export default function StockAnalyticsPage() {
       if (result.industryMap) {
         setIndustryBySymbol(result.industryMap);
       }
+      if (result.companyMap) {
+        setCompanyNameBySymbol(result.companyMap);
+      }
+      setRequestedSymbols(result.symbols);
       setRawResponse(result.response);
       setIsDemoMode(result.demoMode);
       setLoading(false);
@@ -205,6 +238,10 @@ export default function StockAnalyticsPage() {
       if (result.industryMap) {
         setIndustryBySymbol(result.industryMap);
       }
+      if (result.companyMap) {
+        setCompanyNameBySymbol(result.companyMap);
+      }
+      setRequestedSymbols(result.symbols);
       setRawResponse(result.response);
       setIsDemoMode(result.demoMode);
     }
@@ -212,41 +249,71 @@ export default function StockAnalyticsPage() {
   }, [loadAnalyticsData]);
 
   // 3. Biến đổi dữ liệu cumulative_returns cho Recharts
-  const chartData = useMemo(() => {
+  const validEntries = useMemo(() => {
     if (!rawResponse?.data) return [];
+    return Object.entries(rawResponse.data).filter(
+      ([, metrics]) =>
+        !metrics.error &&
+        (metrics.performance !== undefined || metrics.risk_metrics !== undefined),
+    );
+  }, [rawResponse]);
 
-    const stockDataMap = rawResponse.data;
+  const analyzedSymbols = useMemo(() => {
+    const syms = validEntries.map(([symbol]) => symbol);
+    return syms.length > 0 ? syms : requestedSymbols;
+  }, [validEntries, requestedSymbols]);
+
+  const selectedStreamSymbol = useMemo(
+    () =>
+      analyzedSymbols.includes(activeStreamSymbol)
+        ? activeStreamSymbol
+        : (analyzedSymbols[0] ?? DEFAULT_ANALYTICS_SYMBOLS[0]),
+    [analyzedSymbols, activeStreamSymbol],
+  );
+
+  const {
+    prices: livePrices,
+    history: livePriceHistory,
+    status: streamStatus,
+    error: streamError,
+    lastUpdated: streamLastUpdated,
+    reconnect: reconnectStream,
+  } = usePriceStream({
+    symbols: analyzedSymbols,
+    enabled: streamEnabled,
+  });
+
+  const chartData = useMemo(() => {
+    if (validEntries.length === 0) return [];
+
     const datesSet = new Set<string>();
-
-    Object.values(stockDataMap).forEach((stockObj) => {
+    for (const [, stockObj] of validEntries) {
       const cumReturns = stockObj?.performance?.cumulative_returns;
       if (cumReturns) {
         Object.keys(cumReturns).forEach((d) => datesSet.add(d));
       }
-    });
+    }
 
     const sortedDates = Array.from(datesSet).sort();
 
     return sortedDates.map((date) => {
       const row: Record<string, string | number | null> = { date };
-      Object.keys(stockDataMap).forEach((symbol) => {
-        const val =
-          stockDataMap[symbol]?.performance?.cumulative_returns?.[date];
+      for (const [symbol, stockObj] of validEntries) {
+        const val = stockObj?.performance?.cumulative_returns?.[date];
         row[symbol] = val !== undefined ? +(val * 100).toFixed(2) : null;
-      });
+      }
       return row;
     });
-  }, [rawResponse]);
+  }, [validEntries]);
 
   // 4. Danh sách mã cổ phiếu và chỉ số
   const stocksList = useMemo(() => {
-    if (!rawResponse?.data) return [];
-    return Object.entries(rawResponse.data).map(([symbol, metrics]) => ({
+    return validEntries.map(([symbol, metrics]) => ({
       symbol,
-      sector: resolveStockSector(symbol, industryBySymbol),
+      sector: resolveStockSector(symbol, industryBySymbol, companyNameBySymbol),
       ...metrics,
     }));
-  }, [rawResponse, industryBySymbol]);
+  }, [validEntries, industryBySymbol, companyNameBySymbol]);
 
   const riskReturnData = useMemo<RiskReturnPoint[]>(
     () =>
@@ -275,6 +342,14 @@ export default function StockAnalyticsPage() {
         ];
       }),
     [stocksList],
+  );
+
+  const visibleSymbolBadges = showAllBadges
+    ? analyzedSymbols
+    : analyzedSymbols.slice(0, MAX_VISIBLE_BADGES);
+  const hiddenBadgeCount = Math.max(
+    0,
+    analyzedSymbols.length - visibleSymbolBadges.length,
   );
 
   return (
@@ -312,12 +387,12 @@ export default function StockAnalyticsPage() {
       {/* FILTER CẤU HÌNH */}
       <Card className="shadow-sm">
         <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-foreground/80">
-              Mã phân tích:
+              Mã phân tích ({analyzedSymbols.length}):
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedSymbols.map((s) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {visibleSymbolBadges.map((s) => (
                 <Badge
                   key={s}
                   variant="secondary"
@@ -326,6 +401,18 @@ export default function StockAnalyticsPage() {
                   {s}
                 </Badge>
               ))}
+              {analyzedSymbols.length > MAX_VISIBLE_BADGES && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setShowAllBadges((prev) => !prev)}
+                >
+                  {showAllBadges
+                    ? "Thu gọn"
+                    : `+${hiddenBadgeCount} mã khác`}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -400,8 +487,10 @@ export default function StockAnalyticsPage() {
                       "Lợi nhuận tích lũy",
                     ]}
                   />
-                  <Legend />
-                  {Object.keys(rawResponse?.data || {}).map((symbol, idx) => (
+                  <Legend
+                    wrapperStyle={{ maxHeight: 72, overflowY: "auto" }}
+                  />
+                  {validEntries.map(([symbol], idx) => (
                     <Line
                       key={symbol}
                       type="monotone"
@@ -422,13 +511,13 @@ export default function StockAnalyticsPage() {
       <RiskReturnChart data={riskReturnData} />
 
       <RealtimePriceBoard
-        symbols={selectedSymbols}
+        symbols={analyzedSymbols}
         prices={livePrices}
         status={streamStatus}
         error={streamError}
         lastUpdated={streamLastUpdated}
         enabled={streamEnabled}
-        selectedSymbol={activeStreamSymbol}
+        selectedSymbol={selectedStreamSymbol}
         onSelectSymbol={setActiveStreamSymbol}
         onToggleEnabled={() => {
           const next = !streamEnabled;
@@ -441,11 +530,11 @@ export default function StockAnalyticsPage() {
       />
 
       <IntradayPriceChart
-        symbols={selectedSymbols}
-        selectedSymbol={activeStreamSymbol}
+        symbols={analyzedSymbols}
+        selectedSymbol={selectedStreamSymbol}
         onSelectSymbol={setActiveStreamSymbol}
         history={livePriceHistory}
-        latestPrice={livePrices[activeStreamSymbol]}
+        latestPrice={livePrices[selectedStreamSymbol]}
         status={streamStatus}
       />
 
