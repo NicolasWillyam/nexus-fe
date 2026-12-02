@@ -30,6 +30,7 @@ import {
   type RiskReturnPoint,
 } from "@/components/RiskReturnChart";
 import { RealtimePriceBoard } from "@/components/RealtimePriceBoard";
+import { IntradayPriceChart } from "@/components/IntradayPriceChart";
 import { usePriceStream } from "@/hooks/usePriceStream";
 import {
   createDemoAnalyticsResponse,
@@ -82,9 +83,13 @@ export default function StockAnalyticsPage() {
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [streamEnabled, setStreamEnabled] = useState<boolean>(true);
+  const [activeStreamSymbol, setActiveStreamSymbol] = useState<string>(
+    DEFAULT_ANALYTICS_SYMBOLS[0],
+  );
 
   const {
     prices: livePrices,
+    history: livePriceHistory,
     status: streamStatus,
     error: streamError,
     lastUpdated: streamLastUpdated,
@@ -410,8 +415,19 @@ export default function StockAnalyticsPage() {
         error={streamError}
         lastUpdated={streamLastUpdated}
         enabled={streamEnabled}
+        selectedSymbol={activeStreamSymbol}
+        onSelectSymbol={setActiveStreamSymbol}
         onToggleEnabled={() => setStreamEnabled((prev) => !prev)}
         onReconnect={reconnectStream}
+      />
+
+      <IntradayPriceChart
+        symbols={selectedSymbols}
+        selectedSymbol={activeStreamSymbol}
+        onSelectSymbol={setActiveStreamSymbol}
+        history={livePriceHistory}
+        latestPrice={livePrices[activeStreamSymbol]}
+        status={streamStatus}
       />
 
       {/* 📋 BẢNG THỐNG KÊ CHI TIẾT & CHỈ SỐ KỸ THUẬT */}
