@@ -79,7 +79,7 @@ function getExplainErrorMessage(err: unknown): string {
     (err as { code?: string })?.code === "ECONNABORTED" ||
     (err as { message?: string })?.message?.includes("timeout")
   ) {
-    return "Hệ thống AI phản hồi quá 15 giây (mô hình Gemini có thể đang bị nghẽn). Vui lòng bấm Thử lại hoặc chuyển sang mã khác.";
+    return "Hệ thống AI phản hồi quá 65 giây (mô hình Gemini đang quá tải hoặc mất kết nối). Vui lòng bấm Thử lại hoặc chuyển sang mã khác.";
   }
 
   return (
@@ -96,9 +96,9 @@ async function requestStockExplain(
   symbol: string,
   shouldCheckStocks: boolean
 ): Promise<ExplainFetchOutcome> {
-  // Giới hạn timeout 15 giây (tránh BUG2-58) và cho phép nhận 404 êm ái cho mã thiếu lịch sử / không tồn tại
+  // Backend đặt LLM_BUDGET_SECONDS = 50s (sau khi sửa BUG2-58), nên Frontend chờ tối đa 65s để nhận kết quả AI hoặc bản dự phòng
   const response = await apiClient.get(`stocks/${encodeURIComponent(symbol)}/explain`, {
-    timeout: 15000,
+    timeout: 65000,
     validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
   });
 
@@ -290,7 +290,9 @@ export default function StockAIExplanationPanel({
       {(loading || waitingForStockLookup) && (
         <div className="my-6 flex flex-col items-center justify-center gap-2.5 text-muted-foreground">
           <RefreshCw className="h-6 w-6 animate-spin text-primary" />
-          <p className="text-xs font-medium">Đang gọi AI phân tích điểm số và chỉ báo mã {symbol}...</p>
+          <p className="text-xs font-medium text-center">
+            Đang gọi AI phân tích điểm số và chỉ báo mã {symbol} (có thể mất 15–50 giây ở lần tải đầu)...
+          </p>
         </div>
       )}
 
