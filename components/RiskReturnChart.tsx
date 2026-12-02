@@ -1,18 +1,32 @@
 "use client";
 
-import { useMemo } from "react";
-import { ChartScatter } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChartScatter,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import type { TooltipContentProps } from "recharts";
 import {
   CartesianGrid,
+  getRelativeCoordinate,
+  ReferenceArea,
   ReferenceLine,
   Scatter,
   ScatterChart,
   Tooltip,
+  usePlotArea,
+  useXAxisInverseScale,
+  useYAxisInverseScale,
   XAxis,
   YAxis,
+  type InverseScaleFunction,
+  type MousePointer,
+  type PlotArea,
 } from "recharts";
 
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -41,6 +55,29 @@ export interface RiskReturnChartProps {
   className?: string;
 }
 
+interface AxisDomainBounds {
+  x: [number, number];
+  y: [number, number];
+}
+
+interface DragSelectionPoint {
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+}
+
+interface ChartScaleBridgeState {
+  plotArea?: PlotArea;
+  xInverseScale?: InverseScaleFunction;
+  yInverseScale?: InverseScaleFunction;
+}
+
+const MIN_ZOOM_SPAN = 1;
+const ZOOM_IN_FACTOR = 0.65;
+const DRAG_PIXEL_THRESHOLD = 12;
+const NICE_STEPS = [1, 2, 2.5, 5, 10];
+
 const chartConfig = {
   risk: {
     label: "Risk (Annual Volatility)",
@@ -52,18 +89,100 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-const formatPercent = (value: number) =>
-  `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+const formatPercent = (value: number) => {
+  if (!Number.isFinite(value)) return "0%";
+  const normalized = Object.is(Number(value.toFixed(2)), -0)
+    ? 0
+    : Number(value.toFixed(2));
+  if (Math.abs(normalized - Math.round(normalized)) < 1e-6) {
+    return `${Math.round(normalized)}%`;
+  }
+  if (Math.abs(normalized * 10 - Math.round(normalized * 10)) < 1e-6) {
+    return `${normalized.toFixed(1)}%`;
+  }
+  return `${normalized.toFixed(2)}%`;
+};
 
-const createRoundedTicks = (min: number, max: number, step = 10) => {
+const createAdaptiveTicks = (min: number, max: number, targetCount = 6) => {
+  const span = max - min;
+  if (!Number.isFinite(span) || span <= 0) {
+    return Number.isFinite(min) ? [Number(min.toFixed(2))] : [];
+  }
+
+  const rawStep = span / Math.max(targetCount - 1, 2);
+  const exponent = Math.floor(Math.log10(rawStep));
+  const magnitude = 10 ** exponent;
+  const normalized = rawStep / magnitude;
+  const niceBase =
+    NICE_STEPS.find((candidate) => candidate >= normalized) ?? 10;
+  const step = niceBase * magnitude;
+
+  const firstTick = Math.ceil((min - step * 1e-9) / step) * step;
   const ticks: number[] = [];
 
-  for (let value = min; value <= max; value += step) {
-    ticks.push(value);
+  for (
+    let value = firstTick;
+    value <= max + step * 1e-9 && ticks.length < 20;
+    value += step
+  ) {
+    const rounded = Number(value.toFixed(6));
+    ticks.push(Object.is(rounded, -0) ? 0 : rounded);
   }
 
   return ticks;
 };
+
+const scaleAxisDomain = (
+  current: [number, number],
+  full: [number, number],
+  factor: number,
+): [number, number] => {
+  const [curMin, curMax] = current;
+  const [fullMin, fullMax] = full;
+  const fullSpan = Math.max(fullMax - fullMin, MIN_ZOOM_SPAN);
+  const center = (curMin + curMax) / 2;
+  const targetSpan = Math.min(
+    fullSpan,
+    Math.max(MIN_ZOOM_SPAN, (curMax - curMin) * factor),
+  );
+
+  let nextMin = center - targetSpan / 2;
+  let nextMax = center + targetSpan / 2;
+
+  if (nextMin < fullMin) {
+    nextMax = Math.min(fullMax, nextMax + (fullMin - nextMin));
+    nextMin = fullMin;
+  }
+  if (nextMax > fullMax) {
+    nextMin = Math.max(fullMin, nextMin - (nextMax - fullMax));
+    nextMax = fullMax;
+  }
+
+  return [Number(nextMin.toFixed(2)), Number(nextMax.toFixed(2))];
+};
+
+const clampNumber = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max);
+
+function ChartScaleBridge({
+  bridgeRef,
+}: {
+  bridgeRef: React.MutableRefObject<ChartScaleBridgeState>;
+}) {
+  const plotArea = usePlotArea();
+  const xInverseScale = useXAxisInverseScale();
+  const yInverseScale = useYAxisInverseScale();
+
+  useEffect(() => {
+    bridgeRef.current = {
+      plotArea,
+      xInverseScale,
+      yInverseScale,
+    };
+  }, [bridgeRef, plotArea, xInverseScale, yInverseScale]);
+
+  return null;
+}
 
 function RiskReturnTooltip({ active, payload }: TooltipContentProps) {
   if (!active || !payload?.length) {
@@ -109,6 +228,18 @@ export function RiskReturnChart({
   data = [],
   className,
 }: RiskReturnChartProps) {
+  const [zoomDomain, setZoomDomain] = useState<AxisDomainBounds | null>(null);
+  const [dragSelection, setDragSelection] = useState<{
+    start: DragSelectionPoint;
+    end: DragSelectionPoint;
+  } | null>(null);
+
+  const dragSelectionRef = useRef<{
+    start: DragSelectionPoint;
+    end: DragSelectionPoint;
+  } | null>(null);
+  const bridgeRef = useRef<ChartScaleBridgeState>({});
+
   const validData = useMemo(
     () =>
       data.filter(
@@ -120,14 +251,19 @@ export function RiskReturnChart({
     [data],
   );
 
-  const xDomain = useMemo<[number, number]>(() => {
+  const fullXDomain = useMemo<[number, number]>(() => {
+    if (validData.length === 0) return [0, 50];
+    const minRisk = Math.min(...validData.map((point) => point.risk));
     const maxRisk = Math.max(0, ...validData.map((point) => point.risk));
     const upperBound = Math.max(maxRisk * 1.12, 1);
+    const lowerBound =
+      minRisk < 0 ? Math.floor((minRisk * 1.12) / 10) * 10 : 0;
 
-    return [0, Math.ceil(upperBound / 10) * 10];
+    return [lowerBound, Math.ceil(upperBound / 10) * 10];
   }, [validData]);
 
-  const yDomain = useMemo<[number, number]>(() => {
+  const fullYDomain = useMemo<[number, number]>(() => {
+    if (validData.length === 0) return [-10, 50];
     const returns = validData.map((point) => point.return);
     const minReturn = Math.min(0, ...returns);
     const maxReturn = Math.max(0, ...returns);
@@ -140,25 +276,268 @@ export function RiskReturnChart({
     ];
   }, [validData]);
 
+  const activeXDomain = zoomDomain?.x ?? fullXDomain;
+  const activeYDomain = zoomDomain?.y ?? fullYDomain;
+  const isZoomed = zoomDomain !== null;
+
+  const canZoomIn =
+    validData.length > 0 &&
+    (activeXDomain[1] - activeXDomain[0] > MIN_ZOOM_SPAN + 0.05 ||
+      activeYDomain[1] - activeYDomain[0] > MIN_ZOOM_SPAN + 0.05);
+
+  const visibleData = useMemo(() => {
+    if (!zoomDomain) return validData;
+    return validData.filter(
+      (point) =>
+        point.risk >= activeXDomain[0] &&
+        point.risk <= activeXDomain[1] &&
+        point.return >= activeYDomain[0] &&
+        point.return <= activeYDomain[1],
+    );
+  }, [validData, zoomDomain, activeXDomain, activeYDomain]);
+
   const xTicks = useMemo(
-    () => createRoundedTicks(xDomain[0], xDomain[1]),
-    [xDomain],
+    () => createAdaptiveTicks(activeXDomain[0], activeXDomain[1]),
+    [activeXDomain],
   );
   const yTicks = useMemo(
-    () => createRoundedTicks(yDomain[0], yDomain[1]),
-    [yDomain],
+    () => createAdaptiveTicks(activeYDomain[0], activeYDomain[1]),
+    [activeYDomain],
   );
+
+  const handleZoomIn = useCallback(() => {
+    if (!canZoomIn) return;
+    setZoomDomain((prev) => {
+      const currentX = prev?.x ?? fullXDomain;
+      const currentY = prev?.y ?? fullYDomain;
+      return {
+        x: scaleAxisDomain(currentX, fullXDomain, ZOOM_IN_FACTOR),
+        y: scaleAxisDomain(currentY, fullYDomain, ZOOM_IN_FACTOR),
+      };
+    });
+  }, [canZoomIn, fullXDomain, fullYDomain]);
+
+  const handleZoomOut = useCallback(() => {
+    if (!isZoomed) return;
+    setZoomDomain((prev) => {
+      if (!prev) return null;
+      const nextX = scaleAxisDomain(prev.x, fullXDomain, 1 / ZOOM_IN_FACTOR);
+      const nextY = scaleAxisDomain(prev.y, fullYDomain, 1 / ZOOM_IN_FACTOR);
+
+      const xFullSpan = fullXDomain[1] - fullXDomain[0];
+      const yFullSpan = fullYDomain[1] - fullYDomain[0];
+      const xCovered = (nextX[1] - nextX[0]) >= xFullSpan * 0.96;
+      const yCovered = (nextY[1] - nextY[0]) >= yFullSpan * 0.96;
+
+      if (xCovered && yCovered) {
+        return null;
+      }
+
+      return { x: nextX, y: nextY };
+    });
+  }, [isZoomed, fullXDomain, fullYDomain]);
+
+  const handleResetZoom = useCallback(() => {
+    setZoomDomain(null);
+    setDragSelection(null);
+    dragSelectionRef.current = null;
+  }, []);
+
+  const resolveChartPoint = useCallback(
+    (
+      event: React.MouseEvent<SVGGraphicsElement>,
+      clampToPlotArea: boolean,
+    ): DragSelectionPoint | null => {
+      const { plotArea, xInverseScale, yInverseScale } = bridgeRef.current;
+      if (!plotArea || !xInverseScale || !yInverseScale) {
+        return null;
+      }
+
+      const coord = getRelativeCoordinate(event as unknown as MousePointer);
+
+      const minPxX = plotArea.x;
+      const maxPxX = plotArea.x + plotArea.width;
+      const minPxY = plotArea.y;
+      const maxPxY = plotArea.y + plotArea.height;
+
+      if (!clampToPlotArea) {
+        if (
+          coord.relativeX < minPxX ||
+          coord.relativeX > maxPxX ||
+          coord.relativeY < minPxY ||
+          coord.relativeY > maxPxY
+        ) {
+          return null;
+        }
+      }
+
+      const px = clampNumber(coord.relativeX, minPxX, maxPxX);
+      const py = clampNumber(coord.relativeY, minPxY, maxPxY);
+      const rawX = xInverseScale(px);
+      const rawY = yInverseScale(py);
+
+      if (
+        typeof rawX !== "number" ||
+        typeof rawY !== "number" ||
+        !Number.isFinite(rawX) ||
+        !Number.isFinite(rawY)
+      ) {
+        return null;
+      }
+
+      return {
+        x: clampNumber(rawX, activeXDomain[0], activeXDomain[1]),
+        y: clampNumber(rawY, activeYDomain[0], activeYDomain[1]),
+        px,
+        py,
+      };
+    },
+    [activeXDomain, activeYDomain],
+  );
+
+  const commitDragZoom = useCallback(() => {
+    const activeDrag = dragSelectionRef.current;
+    dragSelectionRef.current = null;
+    setDragSelection(null);
+
+    if (!activeDrag) return;
+
+    const pixelWidth = Math.abs(activeDrag.end.px - activeDrag.start.px);
+    const pixelHeight = Math.abs(activeDrag.end.py - activeDrag.start.py);
+
+    if (
+      pixelWidth < DRAG_PIXEL_THRESHOLD ||
+      pixelHeight < DRAG_PIXEL_THRESHOLD
+    ) {
+      return;
+    }
+
+    const rawMinX = Math.min(activeDrag.start.x, activeDrag.end.x);
+    const rawMaxX = Math.max(activeDrag.start.x, activeDrag.end.x);
+    const rawMinY = Math.min(activeDrag.start.y, activeDrag.end.y);
+    const rawMaxY = Math.max(activeDrag.start.y, activeDrag.end.y);
+
+    const ensureMinSpan = (
+      minVal: number,
+      maxVal: number,
+      fullBounds: [number, number],
+    ): [number, number] => {
+      if (maxVal - minVal >= MIN_ZOOM_SPAN) {
+        return [Number(minVal.toFixed(2)), Number(maxVal.toFixed(2))];
+      }
+      const mid = (minVal + maxVal) / 2;
+      return scaleAxisDomain(
+        [mid - MIN_ZOOM_SPAN / 2, mid + MIN_ZOOM_SPAN / 2],
+        fullBounds,
+        1,
+      );
+    };
+
+    setZoomDomain({
+      x: ensureMinSpan(rawMinX, rawMaxX, fullXDomain),
+      y: ensureMinSpan(rawMinY, rawMaxY, fullYDomain),
+    });
+  }, [fullXDomain, fullYDomain]);
+
+  useEffect(() => {
+    if (!dragSelection) return;
+    const handleWindowMouseUp = () => {
+      commitDragZoom();
+    };
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+    };
+  }, [dragSelection, commitDragZoom]);
+
+  const handleChartMouseDown = useCallback(
+    (_state: unknown, event: React.MouseEvent<SVGGraphicsElement>) => {
+      if (event.button !== 0 || validData.length === 0) return;
+      const point = resolveChartPoint(event, false);
+      if (!point) return;
+
+      const nextSelection = { start: point, end: point };
+      dragSelectionRef.current = nextSelection;
+      setDragSelection(nextSelection);
+    },
+    [resolveChartPoint, validData.length],
+  );
+
+  const handleChartMouseMove = useCallback(
+    (_state: unknown, event: React.MouseEvent<SVGGraphicsElement>) => {
+      if (!dragSelectionRef.current) return;
+      const point = resolveChartPoint(event, true);
+      if (!point) return;
+
+      const nextSelection = {
+        start: dragSelectionRef.current.start,
+        end: point,
+      };
+      dragSelectionRef.current = nextSelection;
+      setDragSelection(nextSelection);
+    },
+    [resolveChartPoint],
+  );
+
+  const handleChartMouseUp = useCallback(() => {
+    if (!dragSelectionRef.current) return;
+    commitDragZoom();
+  }, [commitDragZoom]);
 
   return (
     <Card className={cn("shadow-sm", className)}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <ChartScatter className="h-5 w-5 text-blue-600" />
-          Risk vs Return
-        </CardTitle>
-        <CardDescription>
-          Nhìn nhanh mối quan hệ giữa mức sinh lời và rủi ro của từng mã cổ phiếu
-        </CardDescription>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <CardTitle className="flex items-center gap-2 text-lg">
+            <ChartScatter className="h-5 w-5 text-blue-600" />
+            Risk vs Return
+          </CardTitle>
+          <CardDescription>
+            Nhìn nhanh mối quan hệ giữa mức sinh lời và rủi ro của từng mã cổ
+            phiếu. Kéo chọn vùng trên biểu đồ hoặc dùng nút để thu phóng.
+          </CardDescription>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isZoomed && (
+            <span className="mr-1 rounded-md border border-border bg-muted/50 px-2 py-1 font-mono text-xs text-muted-foreground tabular-nums">
+              {formatPercent(activeXDomain[0])}–{formatPercent(activeXDomain[1])}
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleZoomIn}
+            disabled={!canZoomIn}
+            title="Phóng to quanh tâm"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+            Phóng to
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleZoomOut}
+            disabled={!isZoomed}
+            title="Thu nhỏ"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+            Thu nhỏ
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleResetZoom}
+            disabled={!isZoomed}
+            title="Đặt lại vùng nhìn ban đầu"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Đặt lại
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="pt-2">
         {validData.length === 0 ? (
@@ -169,93 +548,130 @@ export function RiskReturnChart({
             Chưa có đủ dữ liệu risk và return để hiển thị biểu đồ.
           </div>
         ) : (
-          <ChartContainer
-            config={chartConfig}
-            className="h-[360px] w-full min-w-0 text-foreground"
-          >
-            <ScatterChart
-              accessibilityLayer
-              margin={{ top: 28, right: 24, bottom: 32, left: 18 }}
+          <div className="relative">
+            <ChartContainer
+              config={chartConfig}
+              className="h-[360px] w-full min-w-0 cursor-crosshair select-none text-foreground"
             >
-              <CartesianGrid
-                stroke="var(--border)"
-                strokeDasharray="3 3"
-                vertical
-              />
-              <XAxis
-                type="number"
-                dataKey="risk"
-                name="Risk"
-                unit="%"
-                domain={xDomain}
-                ticks={xTicks}
-                tickFormatter={formatPercent}
-                tick={{ fontSize: 12 }}
-                tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                label={{
-                  value: "Risk",
-                  position: "insideBottomRight",
-                  offset: -18,
-                  fill: "var(--muted-foreground)",
-                  fontSize: 12,
-                }}
-              />
-              <YAxis
-                type="number"
-                dataKey="return"
-                name="Return"
-                unit="%"
-                domain={yDomain}
-                ticks={yTicks}
-                tickFormatter={formatPercent}
-                tick={{ fontSize: 12 }}
-                tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                label={{
-                  value: "Return",
-                  angle: -90,
-                  position: "insideLeft",
-                  offset: 2,
-                  fill: "var(--muted-foreground)",
-                  fontSize: 12,
-                }}
-              />
-              <ReferenceLine
-                x={0}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="4 4"
-                strokeOpacity={0.65}
-              />
-              <ReferenceLine
-                y={0}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="4 4"
-                strokeOpacity={0.65}
-              />
-              <Tooltip
-                cursor={{
-                  stroke: "var(--muted-foreground)",
-                  strokeDasharray: "4 4",
-                }}
-                content={RiskReturnTooltip}
-              />
-              <Scatter
-                name="Stocks"
-                data={validData}
-                fill="var(--color-risk)"
-                isAnimationActive={false}
-                label={{
-                  dataKey: "symbol",
-                  position: "top",
-                  offset: 8,
-                  fill: "var(--foreground)",
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
-              />
-            </ScatterChart>
-          </ChartContainer>
+              <ScatterChart
+                accessibilityLayer
+                margin={{ top: 28, right: 24, bottom: 32, left: 18 }}
+                onMouseDown={handleChartMouseDown}
+                onMouseMove={handleChartMouseMove}
+                onMouseUp={handleChartMouseUp}
+              >
+                <ChartScaleBridge bridgeRef={bridgeRef} />
+                <CartesianGrid
+                  stroke="var(--border)"
+                  strokeDasharray="3 3"
+                  vertical
+                />
+                <XAxis
+                  type="number"
+                  dataKey="risk"
+                  name="Risk"
+                  domain={activeXDomain}
+                  ticks={xTicks}
+                  allowDataOverflow
+                  tickFormatter={formatPercent}
+                  tick={{ fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={{ stroke: "var(--border)" }}
+                  label={{
+                    value: "Risk (%)",
+                    position: "insideBottomRight",
+                    offset: -18,
+                    fill: "var(--muted-foreground)",
+                    fontSize: 12,
+                  }}
+                />
+                <YAxis
+                  type="number"
+                  dataKey="return"
+                  name="Return"
+                  domain={activeYDomain}
+                  ticks={yTicks}
+                  allowDataOverflow
+                  tickFormatter={formatPercent}
+                  tick={{ fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={{ stroke: "var(--border)" }}
+                  label={{
+                    value: "Return (%)",
+                    angle: -90,
+                    position: "insideLeft",
+                    offset: 2,
+                    fill: "var(--muted-foreground)",
+                    fontSize: 12,
+                  }}
+                />
+                <ReferenceLine
+                  x={0}
+                  stroke="var(--muted-foreground)"
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.65}
+                />
+                <ReferenceLine
+                  y={0}
+                  stroke="var(--muted-foreground)"
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.65}
+                />
+                <Tooltip
+                  cursor={{
+                    stroke: "var(--muted-foreground)",
+                    strokeDasharray: "4 4",
+                  }}
+                  content={RiskReturnTooltip}
+                />
+                <Scatter
+                  name="Stocks"
+                  data={visibleData}
+                  fill="var(--color-risk)"
+                  isAnimationActive={false}
+                  label={{
+                    dataKey: "symbol",
+                    position: "top",
+                    offset: 8,
+                    fill: "var(--foreground)",
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                />
+                {dragSelection && (
+                  <ReferenceArea
+                    x1={Math.min(dragSelection.start.x, dragSelection.end.x)}
+                    x2={Math.max(dragSelection.start.x, dragSelection.end.x)}
+                    y1={Math.min(dragSelection.start.y, dragSelection.end.y)}
+                    y2={Math.max(dragSelection.start.y, dragSelection.end.y)}
+                    stroke="var(--color-risk)"
+                    strokeOpacity={0.65}
+                    strokeDasharray="4 4"
+                    fill="var(--color-risk)"
+                    fillOpacity={0.14}
+                  />
+                )}
+              </ScatterChart>
+            </ChartContainer>
+
+            {isZoomed && visibleData.length === 0 && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="pointer-events-auto flex items-center gap-3 rounded-lg border bg-background/95 px-4 py-2.5 text-sm shadow-sm">
+                  <span className="text-muted-foreground">
+                    Không có mã cổ phiếu nào trong vùng đang zoom.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={handleResetZoom}
+                  >
+                    Đặt lại
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>
