@@ -7,7 +7,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,9 +21,12 @@ import {
 import {
   BarChart3,
   RefreshCw,
-  LineChart as LineChartIcon,
   Info,
 } from "lucide-react";
+import {
+  CumulativeReturnsChart,
+  type CumulativeReturnsSeries,
+} from "@/components/CumulativeReturnsChart";
 import {
   RiskReturnChart,
   type RiskReturnPoint,
@@ -39,16 +41,6 @@ import {
   resolveStockSector,
   type AnalyticsSummaryResponse,
 } from "@/lib/analytics-data";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  CartesianGrid,
-} from "recharts";
 
 interface StockMetadataItem {
   symbol: string;
@@ -58,32 +50,6 @@ interface StockMetadataItem {
 
 const DEFAULT_BENCHMARK = "AAPL";
 const MAX_VISIBLE_BADGES = 16;
-const STROKE_COLORS = [
-  "#2563eb",
-  "#16a34a",
-  "#dc2626",
-  "#d97706",
-  "#9333ea",
-  "#0891b2",
-  "#db2777",
-  "#4f46e5",
-  "#65a30d",
-  "#ea580c",
-  "#0d9488",
-  "#7c3aed",
-  "#0284c7",
-  "#15803d",
-  "#b91c1c",
-  "#b45309",
-  "#7e22ce",
-  "#0e7490",
-  "#be185d",
-  "#4338ca",
-  "#4d7c0f",
-  "#c2410c",
-  "#0f766e",
-  "#6d28d9",
-];
 
 export default function StockAnalyticsPage() {
   const [benchmark] = useState<string>(DEFAULT_BENCHMARK);
@@ -325,6 +291,20 @@ export default function StockAnalyticsPage() {
     }));
   }, [validEntries, industryBySymbol, companyNameBySymbol]);
 
+  const cumulativeSeries = useMemo<CumulativeReturnsSeries[]>(
+    () =>
+      stocksList.map((item) => ({
+        symbol: item.symbol,
+        sector: item.sector,
+        totalReturn:
+          typeof item.performance?.total_return_1y === "number" &&
+          Number.isFinite(item.performance.total_return_1y)
+            ? item.performance.total_return_1y * 100
+            : undefined,
+      })),
+    [stocksList],
+  );
+
   const riskReturnData = useMemo<RiskReturnPoint[]>(
     () =>
       stocksList.flatMap((item) => {
@@ -465,64 +445,11 @@ export default function StockAnalyticsPage() {
       </Card>
 
       {/* 📈 BIỂU ĐỒ LỢI NHUẬN TÍCH LŨY */}
-      <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <LineChartIcon className="h-5 w-5 text-blue-600" />
-            Biểu Đồ So Sánh Lợi Nhuận Tích Lũy Cumulative Returns (%)
-          </CardTitle>
-          <CardDescription>
-            Tỉ lệ tăng trưởng (%) dựa trên mốc khởi đầu
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="h-[350px] flex items-center justify-center text-muted-foreground">
-              Đang tải biểu đồ...
-            </div>
-          ) : chartData.length === 0 ? (
-            <div className="h-[350px] flex items-center justify-center text-muted-foreground">
-              Không có dữ liệu chuỗi thời gian
-            </div>
-          ) : (
-            <div className="h-[350px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={chartData}
-                  margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                  <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                  <YAxis
-                    tickFormatter={(val) => `${val}%`}
-                    tick={{ fontSize: 12 }}
-                  />
-                  <Tooltip
-                    formatter={(value) => [
-                      `${value ?? 0}%`,
-                      "Lợi nhuận tích lũy",
-                    ]}
-                  />
-                  <Legend
-                    wrapperStyle={{ maxHeight: 72, overflowY: "auto" }}
-                  />
-                  {validEntries.map(([symbol], idx) => (
-                    <Line
-                      key={symbol}
-                      type="monotone"
-                      dataKey={symbol}
-                      name={symbol}
-                      stroke={STROKE_COLORS[idx % STROKE_COLORS.length]}
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  ))}
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <CumulativeReturnsChart
+        chartData={chartData}
+        series={cumulativeSeries}
+        loading={loading}
+      />
 
       <RiskReturnChart data={riskReturnData} />
 
