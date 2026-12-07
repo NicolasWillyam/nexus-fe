@@ -2,6 +2,7 @@
 
 import React, { useId, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
 export interface StockItem {
   symbol?: string;
@@ -23,9 +24,14 @@ export default function StockSearch({ stocks = [] }: StockSearchProps) {
   const [isFocused, setIsFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const listboxId = useId();
+  const debouncedSearchValue = useDebouncedValue(searchTerm);
+  const debouncedSearchTerm = searchTerm.trim() ? debouncedSearchValue : "";
+  const isSearchPending =
+    searchTerm.trim().toLowerCase() !==
+    debouncedSearchTerm.trim().toLowerCase();
 
   const filteredStocks = useMemo(() => {
-    const query = searchTerm.trim().toLowerCase();
+    const query = debouncedSearchTerm.trim().toLowerCase();
     if (!query) return [];
 
     return stocks
@@ -34,7 +40,7 @@ export default function StockSearch({ stocks = [] }: StockSearchProps) {
         const name = (stock.company_name || stock.name || "").toLowerCase();
         return ticker.includes(query) || name.includes(query);
       });
-  }, [searchTerm, stocks]);
+  }, [debouncedSearchTerm, stocks]);
 
   const selectStock = (stock: StockItem) => {
     setSearchTerm(stock.symbol || stock.ticker || "");
@@ -49,7 +55,7 @@ export default function StockSearch({ stocks = [] }: StockSearchProps) {
       return;
     }
 
-    if (!filteredStocks.length) return;
+    if (isSearchPending || !filteredStocks.length) return;
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -117,8 +123,24 @@ export default function StockSearch({ stocks = [] }: StockSearchProps) {
       </div>
 
       {isFocused && searchTerm.trim() && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
-          {filteredStocks.length > 0 ? (
+        <div
+          className={`absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900 ${
+            isSearchPending ? "delayed-search-loading" : ""
+          }`}
+        >
+          {isSearchPending ? (
+            <div
+              id={listboxId}
+              role="status"
+              className="flex items-center justify-center gap-2 p-4 text-sm text-slate-500 dark:text-slate-400"
+            >
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+              />
+              Đang tìm...
+            </div>
+          ) : filteredStocks.length > 0 ? (
             <>
               <ul
                 id={listboxId}

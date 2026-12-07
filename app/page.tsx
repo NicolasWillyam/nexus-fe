@@ -20,6 +20,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StockListSearch } from "@/components/StockListSearch";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   TrendingUp,
   TrendingDown,
@@ -51,6 +52,10 @@ export default function OverviewDashboard() {
     "all",
   );
   const [loading, setLoading] = useState(true);
+  const debouncedSearchValue = useDebouncedValue(search);
+  const debouncedSearch = search.trim() ? debouncedSearchValue : "";
+  const isSearchPending =
+    search.trim().toLowerCase() !== debouncedSearch.trim().toLowerCase();
 
   const fetchStocks = async () => {
     setLoading(true);
@@ -112,7 +117,7 @@ export default function OverviewDashboard() {
 
   // 🔍 Lọc danh sách theo Search & Tab trạng thái
   const filteredStocks = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = debouncedSearch.trim().toLowerCase();
 
     return stocks.filter((s) => {
       const matchesSearch =
@@ -124,7 +129,7 @@ export default function OverviewDashboard() {
       if (filterType === "losers") return matchesSearch && s.change_percent < 0;
       return matchesSearch;
     });
-  }, [stocks, search, filterType]);
+  }, [stocks, debouncedSearch, filterType]);
 
   return (
     <div className="container mx-auto p-6 space-y-8 min-h-screen bg-slate-50/50 dark:bg-slate-950">
@@ -312,6 +317,7 @@ export default function OverviewDashboard() {
                 value={search}
                 onChange={setSearch}
                 resultsCount={filteredStocks.length}
+                isPending={isSearchPending}
               />
             </div>
           </div>

@@ -24,6 +24,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StockListSearch } from "@/components/StockListSearch";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   TrendingUp,
   TrendingDown,
@@ -63,6 +64,10 @@ export default function Page() {
     "all",
   );
   const [loading, setLoading] = useState(true);
+  const debouncedSearchValue = useDebouncedValue(search);
+  const debouncedSearch = search.trim() ? debouncedSearchValue : "";
+  const isSearchPending =
+    search.trim().toLowerCase() !== debouncedSearch.trim().toLowerCase();
 
   const fetchStocks = async () => {
     setLoading(true);
@@ -136,7 +141,7 @@ export default function Page() {
   }, [stocks]);
 
   const filteredStocks = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = debouncedSearch.trim().toLowerCase();
 
     return stocks.filter((s) => {
       const matchesSearch =
@@ -148,7 +153,7 @@ export default function Page() {
       if (filterType === "losers") return matchesSearch && s.change_percent < 0;
       return matchesSearch;
     });
-  }, [stocks, search, filterType]);
+  }, [stocks, debouncedSearch, filterType]);
 
   return (
     <SidebarProvider
@@ -369,6 +374,7 @@ export default function Page() {
                         value={search}
                         onChange={setSearch}
                         resultsCount={filteredStocks.length}
+                        isPending={isSearchPending}
                       />
                     </div>
                   </div>

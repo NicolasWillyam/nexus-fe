@@ -7,12 +7,14 @@ interface StockListSearchProps {
   value: string;
   onChange: (value: string) => void;
   resultsCount: number;
+  isPending: boolean;
 }
 
 export function StockListSearch({
   value,
   onChange,
   resultsCount,
+  isPending,
 }: StockListSearchProps) {
   const hasQuery = value.trim().length > 0;
 
@@ -27,6 +29,7 @@ export function StockListSearch({
           type="search"
           aria-label="Tìm cổ phiếu theo mã hoặc tên công ty"
           autoComplete="off"
+          aria-busy={isPending}
           placeholder="Tìm mã hoặc tên công ty..."
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -43,7 +46,19 @@ export function StockListSearch({
           </button>
         )}
       </div>
-      {hasQuery && (
+      {hasQuery && isPending && (
+        <p
+          aria-hidden="true"
+          className="delayed-search-loading mt-1 flex items-center gap-1 text-xs text-muted-foreground"
+        >
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 animate-spin rounded-full border border-current border-r-transparent"
+          />
+          Đang tìm...
+        </p>
+      )}
+      {hasQuery && !isPending && (
         <p aria-live="polite" className="mt-1 text-xs text-muted-foreground">
           {resultsCount} kết quả
         </p>
