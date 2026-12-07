@@ -1,6 +1,8 @@
 <template>
   <div class="panel">
     <div class="controls">
+      <StockSearch @select="addSymbol" />
+
       <label class="field field-symbols">
         <span class="field-label">Symbols</span>
         <input
@@ -71,6 +73,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import StockSearch from './StockSearch.vue'
 
 const symbolsInput = ref('AAPL,MSFT,NVDA,AMZN,GOOGL')
 const previewRows = ref(15)
@@ -79,6 +82,23 @@ const error = ref('')
 const rows = ref([])
 const symbols = ref([])
 const rawFallback = ref('')
+
+function addSymbol(symbol) {
+  const selectedSymbols = symbolsInput.value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+
+  if (
+    !selectedSymbols.some(
+      (selected) => selected.toUpperCase() === symbol.toUpperCase()
+    )
+  ) {
+    selectedSymbols.push(symbol)
+  }
+
+  symbolsInput.value = selectedSymbols.join(',')
+}
 
 function formatPrice(value) {
   if (value === undefined || value === null || Number.isNaN(value)) return '—'
