@@ -22,12 +22,11 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { StockListSearch } from "@/components/StockListSearch";
 import {
   TrendingUp,
   TrendingDown,
-  Search,
   RefreshCw,
   Minus,
   DollarSign,
@@ -137,10 +136,12 @@ export default function Page() {
   }, [stocks]);
 
   const filteredStocks = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
     return stocks.filter((s) => {
       const matchesSearch =
-        s.symbol.toLowerCase().includes(search.toLowerCase()) ||
-        s.company_name.toLowerCase().includes(search.toLowerCase());
+        s.symbol.toLowerCase().includes(query) ||
+        s.company_name.toLowerCase().includes(query);
 
       if (filterType === "gainers")
         return matchesSearch && s.change_percent > 0;
@@ -364,15 +365,11 @@ export default function Page() {
                         </button>
                       </div>
 
-                      <div className="relative w-full sm:w-64">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          placeholder="Tìm symbol, tên công ty..."
-                          value={search}
-                          onChange={(e) => setSearch(e.target.value)}
-                          className="pl-8 h-9 text-sm"
-                        />
-                      </div>
+                      <StockListSearch
+                        value={search}
+                        onChange={setSearch}
+                        resultsCount={filteredStocks.length}
+                      />
                     </div>
                   </div>
                 </CardHeader>
